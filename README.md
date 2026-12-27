@@ -106,7 +106,7 @@ gcc -O3 -march=native -ffp-contract=off -DPROGRAM squares.c -o squares -lm
 
 24 Kodak photos (768x512), one processor core, every format at about the same similarity score (SSIM of the brightness, 0.92):
 
-![File size, saving and opening times of seven image formats](images/scoreboard.png)
+![Compression, saving speed and opening speed of seven image formats, higher is better](images/scoreboard.png)
 
 SSIM is a simple score. At equal **SSIMULACRA2**, which is fitted to what people see, the picture changes. Size of these files against:
 
