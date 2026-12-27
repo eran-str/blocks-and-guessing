@@ -1,3 +1,4 @@
+# Copyright 2026 eran-str. SPDX-License-Identifier: Apache-2.0
 """Do squares.py and squares.c write the same files and show the same pictures? python test_squares.py"""
 from pathlib import Path
 

@@ -1,3 +1,4 @@
+# Copyright 2026 eran-str. SPDX-License-Identifier: Apache-2.0
 """The compressor of squares.py with everything in C (squares.c). Same files, same pictures, much faster.
 
     python squares_fast.py encode photo.png photo.sqr --q 11

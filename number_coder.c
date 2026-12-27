@@ -1,3 +1,4 @@
+/* Copyright 2026 eran-str. SPDX-License-Identifier: Apache-2.0 */
 /* Writes and reads the whole numbers of squares.py as bytes: a binary arithmetic coder with counted probabilities. */
 #include <math.h>
 #include <stdint.h>

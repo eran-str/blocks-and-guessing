@@ -1,3 +1,4 @@
+/* Copyright 2026 eran-str. SPDX-License-Identifier: Apache-2.0 */
 /* Image compressor: cut the picture into smaller and smaller squares, guess every cut, store only the mistakes. The method is explained
  * in README.md; squares.py is the same method in Python, and both write exactly the same files (test_squares.py checks this).
  *

@@ -127,3 +127,8 @@ JPEG wins on some of the photos with this score.
   also opens at several sizes, and skipping empty areas goes back to zerotrees (1993).
 
 The photos come from the [Kodak test set](https://r0k.us/graphics/kodak/).
+
+## Licence
+
+Copyright 2026 eran-str. Licensed under the [Apache License 2.0](LICENSE). The photos in `images/` are from the Kodak test set and are not
+covered by it.
