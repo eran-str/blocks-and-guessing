@@ -4,7 +4,7 @@
  *
  * As a library:  squares_fast.py compiles and uses it.
  * As a program:  gcc -O3 -march=native -ffp-contract=off -DPROGRAM squares.c -o squares -lm
- *                ./squares encode photo.ppm photo.sqr 11        ./squares decode photo.sqr back.ppm [halvings]
+ *                ./squares encode photo.ppm photo.sqg 11        ./squares decode photo.sqg back.ppm [halvings]
  *
  * The decoder must repeat every rounding of the encoder, because the guesses choose the probabilities. So: doubles, the same
  * order of operations as the Python version, no -ffast-math, and -ffp-contract=off (no merged multiply-add).
@@ -393,7 +393,7 @@ long squares_decode(const uint8_t *file, long n, int smaller, uint8_t *rgb) {
 #ifdef PROGRAM
 static int fail(const char *why) { fprintf(stderr, "%s\n", why); return 1; }
 int main(int argc, char **argv) {
-    if (argc < 4 || (strcmp(argv[1], "encode") && strcmp(argv[1], "decode"))) return fail("encode photo.ppm photo.sqr [q]   or   decode photo.sqr back.ppm [halvings]");
+    if (argc < 4 || (strcmp(argv[1], "encode") && strcmp(argv[1], "decode"))) return fail("encode photo.ppm photo.sqg [q]   or   decode photo.sqg back.ppm [halvings]");
     FILE *in = fopen(argv[2], "rb"); if (!in) return fail("cannot open the source");
     int h, w, most; uint8_t *file = NULL, *rgb; long n;
     if (argv[1][0] == 'e') {

@@ -61,14 +61,16 @@ The file is sorted from large squares to small ones, so its beginning is already
 
 ## Use it
 
+Blocks + guessing files end in **`.sqg`** (square + guess), because `.bkg` is already taken by other programs.
+
 You need Python 3, `gcc` and the packages in `requirements.txt`. The C code is compiled automatically on first use. Tested on Linux only.
 
 ```bash
 pip install -r requirements.txt
 
-python squares_fast.py encode photo.png photo.sqr --q 11         # smaller q = better quality, larger file
-python squares_fast.py decode photo.sqr back.png
-python squares_fast.py decode photo.sqr small.png --smaller 1    # half the width and height
+python squares_fast.py encode photo.png photo.sqg --q 11         # smaller q = better quality, larger file
+python squares_fast.py decode photo.sqg back.png
+python squares_fast.py decode photo.sqg small.png --smaller 1    # half the width and height
 
 python test_squares.py                                           # C and Python must give identical files
 ```
@@ -88,8 +90,8 @@ Without Python, reading and writing `.ppm` pictures:
 
 ```bash
 gcc -O3 -march=native -ffp-contract=off -DPROGRAM squares.c -o squares -lm
-./squares encode photo.ppm photo.sqr 11
-./squares decode photo.sqr back.ppm
+./squares encode photo.ppm photo.sqg 11
+./squares decode photo.sqg back.ppm
 ```
 
 | File | What it is |
@@ -123,8 +125,20 @@ JPEG wins on some of the photos with this score.
 - The file format is experimental and may change.
 - The writer and the reader must round in exactly the same way, so files are only safe between machines that calculate standard 64-bit
   floating point without merged multiply-add (that is why `-ffp-contract=off` is there).
-- The parts are known ideas, combined and tuned. JPEG XL has a mode called "squeeze" that also guesses differences from averages, JPEG 2000
-  also opens at several sizes, and skipping empty areas goes back to zerotrees (1993).
+
+## Earlier work
+
+I built my version as a simple combination of known ideas. The search for earlier work was short, so please tell me if something
+is missing.
+
+| Our step | Earlier source / work |
+|---|---|
+| Averages and differences of squares | [Alfréd Haar](https://mathshistory.st-andrews.ac.uk/Biographies/Haar/), 1909 |
+| Guessing the differences from neighbouring averages | average interpolation (Donoho); lifting wavelets, for example [Claypoole, Davis, Sweldens and Baraniuk](https://geoffdavis.net/papers/NLLift.pdf) |
+| Storing only the mistake of a smooth guess | the "squeeze" transform of [JPEG XL](https://arxiv.org/pdf/2506.05987), the closest relative found |
+| Colour that follows brightness, worked out by the reader | [predicting chroma from luma](https://arxiv.org/html/1603.03482.pdf), and modern video formats |
+| Skipping empty areas | zerotrees (Shapiro, 1993) |
+| Several picture sizes in one file | JPEG 2000 |
 
 The photos come from the [Kodak test set](https://r0k.us/graphics/kodak/).
 

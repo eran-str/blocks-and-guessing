@@ -1,9 +1,9 @@
 # Copyright 2026 eran-str. SPDX-License-Identifier: Apache-2.0
 """Image compressor: cut the picture into smaller and smaller squares, guess every cut, store only the mistakes.
 
-    python squares.py encode photo.png photo.sqr --q 11              smaller q = better quality, larger file
-    python squares.py decode photo.sqr back.png
-    python squares.py decode photo.sqr small.png --smaller 1         half the width and height, reads only the start of the file
+    python squares.py encode photo.png photo.sqg --q 11              smaller q = better quality, larger file
+    python squares.py decode photo.sqg back.png
+    python squares.py decode photo.sqg small.png --smaller 1         half the width and height, reads only the start of the file
                                                  --sharp             with --smaller: sharper, but reads the whole file
                                                  --bits 10           finer pixel values, saved as a 16-bit PNG
 
@@ -279,7 +279,7 @@ def decode(data, smaller=0, bits=8):
     """smaller = 1: half the width and height, 2: a quarter, ... bits = 10: finer values, as floats."""
     n = struct.calcsize(HEAD)
     if len(data) < n or data[:1] != b"S":
-        raise ValueError("not a .sqr file")
+        raise ValueError("not a .sqg file")
     _, height, width, q16 = struct.unpack(HEAD, data[:n])
     return to_picture(Codec(height, width, q16 / 256, smaller).run(Coder(data[n:])), bits)
 

@@ -1,8 +1,8 @@
 # Copyright 2026 eran-str. SPDX-License-Identifier: Apache-2.0
 """The compressor of squares.py with everything in C (squares.c). Same files, same pictures, much faster.
 
-    python squares_fast.py encode photo.png photo.sqr --q 11
-    python squares_fast.py decode photo.sqr back.png [--smaller 1]
+    python squares_fast.py encode photo.png photo.sqg --q 11
+    python squares_fast.py decode photo.sqg back.png [--smaller 1]
 """
 import argparse, ctypes, subprocess
 from pathlib import Path
