@@ -59,6 +59,9 @@ The file is sorted from large squares to small ones, so its beginning is already
 
 ![A lighthouse appearing step by step while more of one file is read](images/growing.png)
 
+**Want to see it as code?** [`simple.py`](simple.py) is the idea above in 90 lines: cut, guess, store the mistakes. It leaves out the number coder, the
+better guesses and the link between colours and brightness, so its files are about twice as large (at equal SSIM, on 8 Kodak photos).
+
 ## Use it
 
 Blocks + guessing files end in **`.sqg`** (square + guess), because `.bkg` is already taken by other programs.
@@ -96,6 +99,7 @@ gcc -O3 -march=native -ffp-contract=off -DPROGRAM squares.c -o squares -lm
 
 | File | What it is |
 |---|---|
+| `simple.py` | **start here to read:** only the idea, in 90 lines. Works, but its files are about twice as large |
 | `squares.py` | the whole method in Python, to read |
 | `number_coder.c` | the arithmetic coder used by `squares.py` |
 | `squares.c` | the whole method in C, to use |
