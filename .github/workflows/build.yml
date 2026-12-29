@@ -2,6 +2,7 @@
 name: build
 on:
   workflow_dispatch:
+  workflow_call:
   pull_request:
   push:
     paths: ["blocks_and_guessing/**", "tests/**", "setup.py", "pyproject.toml", ".github/workflows/build.yml"]

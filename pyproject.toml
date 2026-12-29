@@ -6,7 +6,7 @@ build-backend = "setuptools.build_meta"
 name = "blocks-and-guessing"
 version = "2.0.0"
 description = "A small image compressor: cut into squares, guess every cut, store only the mistakes"
-readme = "README.md"
+dynamic = ["readme"]                    # setup.py: README.md with full links
 license = "Apache-2.0"
 license-files = ["LICENSE"]
 requires-python = ">=3.10"

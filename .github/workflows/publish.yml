@@ -1,0 +1,31 @@
+# Publishes the package on PyPI. Runs only when started by hand (Actions > publish > Run workflow).
+# PyPI trusts this file directly ("trusted publishing"), so there is no password or key in this repository.
+name: publish
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  build:
+    uses: ./.github/workflows/build.yml
+  source:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - run: pipx run build --sdist --outdir out
+      - uses: actions/upload-artifact@v5
+        with:
+          name: source
+          path: out/*
+  publish:
+    needs: [build, source]
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v5
+        with:
+          path: all
+          merge-multiple: true
+      - run: mkdir dist && cp all/*.whl all/*.tar.gz dist/ && ls -l dist
+      - uses: pypa/gh-action-pypi-publish@release/v1
