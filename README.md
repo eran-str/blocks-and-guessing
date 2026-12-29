@@ -13,7 +13,12 @@ See [the results](#results).
 
 ## Download: Windows, Mac and Linux
 
-Compiled versions are ready in [`compiled/`](compiled). No compiler needed:
+```bash
+pip install blocks-and-guessing
+```
+
+This installs the compiled version for your system from [PyPI](https://pypi.org/project/blocks-and-guessing/). No compiler needed.
+Packages to download by hand, and programs that work without Python, are in [`compiled/`](compiled):
 
 | System | For Python (`pip install`) | Without Python (`.ppm` pictures only) |
 |---|---|---|
@@ -125,17 +130,16 @@ Blocks + guessing files end in **`.sqg`** (square + guess), because `.bkg` is al
 
 ### Install
 
-Ready-made packages with the C code inside are in [`compiled/`](compiled). They need Python 3.10 or newer and no compiler:
+```bash
+pip install blocks-and-guessing
+```
 
-| System | Command |
-|---|---|
-| Windows (64-bit) | `pip install https://github.com/eran-str/blocks-and-guessing/raw/main/compiled/blocks_and_guessing-2.0.0-py3-none-win_amd64.whl` |
-| Mac, Apple chip | `pip install https://github.com/eran-str/blocks-and-guessing/raw/main/compiled/blocks_and_guessing-2.0.0-py3-none-macosx_11_0_arm64.whl` |
-| Mac, Intel | `pip install https://github.com/eran-str/blocks-and-guessing/raw/main/compiled/blocks_and_guessing-2.0.0-py3-none-macosx_11_0_x86_64.whl` |
-| Linux (64-bit Intel or AMD) | `pip install https://github.com/eran-str/blocks-and-guessing/raw/main/compiled/blocks_and_guessing-2.0.0-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl` |
-| from the source, needs `gcc` | `pip install git+https://github.com/eran-str/blocks-and-guessing` |
+It needs Python 3.10 or newer. There are ready-made packages with the C code inside for Windows (64-bit), Mac (Apple chip and Intel) and
+Linux (64-bit Intel or AMD). On other systems pip compiles the C code itself, which needs `gcc`.
 
-Each one was built on that system by [GitHub Actions](.github/workflows/build.yml) and passed the test there: all four write exactly the same
+The newest code, straight from this repository (needs `gcc`): `pip install git+https://github.com/eran-str/blocks-and-guessing`
+
+Each package was built on its own system by [GitHub Actions](.github/workflows/build.yml) and passed the test there: all four write exactly the same
 files. On a Mac it uses one core, elsewhere up to four.
 
 ### In Python
