@@ -11,9 +11,18 @@ This is an experiment, not a replacement for the formats you use. At the same SS
 JPEG (Pillow), WebP and JPEG 2000. AVIF and JPEG XL still do better on most photos, and opening a photo at full size is slow.
 See [the results](#results).
 
-```bash
-pip install git+https://github.com/eran-str/blocks-and-guessing     # or a ready-made package, see below
-```
+## Download: Windows, Mac and Linux
+
+Compiled versions are ready in [`compiled/`](compiled). No compiler needed:
+
+| System | For Python (`pip install`) | Without Python (`.ppm` pictures only) |
+|---|---|---|
+| **Windows, 64-bit** | [Python package](compiled/blocks_and_guessing-2.0.0-py3-none-win_amd64.whl) | [program](compiled/squares-windows-x86_64.exe) |
+| **Mac, Apple chip** | [Python package](compiled/blocks_and_guessing-2.0.0-py3-none-macosx_11_0_arm64.whl) | [program](compiled/squares-mac-arm64) |
+| **Mac, Intel** | [Python package](compiled/blocks_and_guessing-2.0.0-py3-none-macosx_11_0_x86_64.whl) | [program](compiled/squares-mac-x86_64) |
+| **Linux, 64-bit Intel or AMD** | [Python package](compiled/blocks_and_guessing-2.0.0-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl) | [program](compiled/squares-linux-x86_64) |
+
+The install command for each system is under [Install](#install). For normal photos (PNG, JPEG, ...) use the Python package.
 
 **This is version 2:** new code, a new file format, exact copies, several cores. It cannot open files of version 1; that program is in
 the history of this repository (commit `768ecac`).
