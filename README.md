@@ -211,6 +211,48 @@ The same photo in six formats, at most 14 KB each:
 
 ![A lighthouse in six formats at about 14 KB](images/v2/formats.png)
 
+### Quality at the same compression ratio
+
+Every format was set, photo by photo, to the same ratio of raw pixels (3 bytes each) to file size. 20:1 is about 58 KB per photo here.
+
+![Quality of six formats at ratios from 10:1 to 100:1](images/v2/ratios.png)
+
+Average SSIMULACRA2 score, 24 Kodak photos, higher is better:
+
+| Ratio | KB per photo | **Version 2** | JPEG | JPEG 2000 | WebP | JPEG XL | AVIF | version 1 |
+|---|---|---|---|---|---|---|---|---|
+| 10:1 | 115 | **88.5** | 84.1 | 86.1 | 85.6 | 88.6 | 87.2 | 86.9 |
+| 20:1 | 58 | **76.5** | 70.7 | 70.7 | 72.9 | 77.3 | 78.0 | 72.4 |
+| 30:1 | 38 | **66.1** | 57.8 | 58.2 | 61.4 | 67.7 | 69.6 | 60.3 |
+| 50:1 | 23 | **49.7** | 32.7 | 38.9 | 43.2 | 48.9 | 55.4 | 41.5 |
+| 80:1 | 14 | **31.5** | -0.4 | 18.8 | 22.9 | 23.4 | 38.9 | 22.1 |
+| 100:1 | 12 | **22.1** | -17.9 | 9.3 | 12.7 | * | 30.1 | 12.4 |
+
+\* With the tool used, JPEG XL could not make 2 of the 24 photos that small.
+
+- Version 2 beats JPEG, JPEG 2000 and WebP on every photo at every ratio. AVIF is better on average from 20:1 on, JPEG XL slightly better at 20:1 and 30:1.
+- **By SSIM the picture is different:** WebP is about equal to version 2 up to 50:1, and AVIF is better at every ratio.
+
+<details>
+<summary>The same table with SSIM of the brightness</summary>
+
+| Ratio | **Version 2** | JPEG | JPEG 2000 | WebP | JPEG XL | AVIF | version 1 |
+|---|---|---|---|---|---|---|---|
+| 10:1 | **0.985** | 0.973 | 0.983 | 0.986 | 0.987 | 0.989 | 0.986 |
+| 20:1 | **0.953** | 0.934 | 0.947 | 0.955 | 0.954 | 0.962 | 0.953 |
+| 30:1 | **0.924** | 0.903 | 0.916 | 0.925 | 0.923 | 0.939 | 0.923 |
+| 50:1 | **0.876** | 0.853 | 0.865 | 0.876 | 0.864 | 0.899 | 0.874 |
+| 80:1 | **0.826** | 0.794 | 0.813 | 0.819 | 0.797 | 0.853 | 0.821 |
+| 100:1 | **0.802** | 0.761 | 0.789 | 0.791 | * | 0.828 | 0.795 |
+
+</details>
+
+One photo at three ratios (part of the picture):
+
+![A parrot at 20:1, 50:1 and 100:1 in five formats](images/v2/ratios_example.png)
+
+Exact copies of the same 24 photos: version 2 reaches 2.1:1, PNG 1.8:1, WebP 2.5:1, JPEG XL 2.8:1.
+
 ### Exact copies: nothing is lost
 
 ![File sizes of exact copies for photos, larger photos and text](images/v2/exact.png)
