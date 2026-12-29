@@ -11,6 +11,9 @@ This is an experiment, not a replacement for the formats you use. At the same SS
 JPEG (Pillow), WebP and JPEG 2000. AVIF and JPEG XL still do better on most photos, and opening a photo at full size is slow.
 See [the results](#results).
 
+New to the idea? [Read the illustrated article](https://medium.com/@eran-str/can-you-beat-jpeg-by-cutting-a-photo-into-squares-30ddc5129981)
+(written for version 1, with an update on version 2).
+
 ## Download: Windows, Mac and Linux
 
 ```bash
