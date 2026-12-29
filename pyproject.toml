@@ -1,0 +1,33 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "blocks-and-guessing"
+version = "2.0.0"
+description = "A small image compressor: cut into squares, guess every cut, store only the mistakes"
+readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+requires-python = ">=3.10"
+dependencies = ["numpy>=2", "pillow"]
+
+[project.urls]
+Source = "https://github.com/eran-str/blocks-and-guessing"
+
+[project.scripts]
+sqg = "blocks_and_guessing.squares_fast:main"
+
+[tool.setuptools]
+packages = ["blocks_and_guessing"]
+
+[tool.setuptools.package-data]
+blocks_and_guessing = ["squares.c"]
+
+[tool.cibuildwheel]
+build = "cp312-*"                       # one package per system serves every Python 3
+skip = "*-musllinux_* *_i686 *-win32"
+test-command = "python {project}/tests/test_squares.py"
+
+[tool.cibuildwheel.macos]
+environment = { MACOSX_DEPLOYMENT_TARGET = "11.0" }

@@ -1,0 +1,47 @@
+# Builds and tests the package and the program on Linux, Windows and Mac. Results: the artifacts of the run (copied by hand to compiled/).
+name: build
+on:
+  workflow_dispatch:
+  pull_request:
+  push:
+    paths: ["blocks_and_guessing/**", "tests/**", "setup.py", "pyproject.toml", ".github/workflows/build.yml"]
+permissions:
+  contents: read
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: linux-x86_64, os: ubuntu-22.04, flags: -fopenmp -static}
+          - {name: windows-x86_64, os: windows-2022, flags: -fopenmp -static, ending: .exe}
+          - {name: mac-arm64, os: macos-26, flags: -mmacosx-version-min=11.0}
+          - {name: mac-x86_64, os: macos-15-intel, flags: -mmacosx-version-min=11.0}
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Python package, tested on this system
+        run: |
+          pip install cibuildwheel==3.*
+          python -m cibuildwheel --output-dir out
+      - name: Program, tested with an exact copy
+        run: |
+          gcc -O3 -ffp-contract=off -DPROGRAM ${{ matrix.flags }} blocks_and_guessing/squares.c -o out/squares-${{ matrix.name }}${{ matrix.ending }} -lm
+          pip install pillow
+          python -c "from PIL import Image; Image.open('images/growing.png').convert('RGB').save('a.ppm')"
+          ./out/squares-${{ matrix.name }}${{ matrix.ending }} encode a.ppm a.sqg 2.5 0
+          ./out/squares-${{ matrix.name }}${{ matrix.ending }} decode a.sqg b.ppm
+          cmp a.ppm b.ppm
+          python -c "import hashlib; print('file', hashlib.sha256(open('a.sqg', 'rb').read()).hexdigest()[:16])"
+      - uses: actions/upload-artifact@v5
+        with:
+          name: ${{ matrix.name }}
+          path: out/*

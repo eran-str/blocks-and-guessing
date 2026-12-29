@@ -11,6 +11,10 @@ This is an experiment, not a replacement for the formats you use. At the same SS
 JPEG (Pillow), WebP and JPEG 2000. AVIF and JPEG XL still do better on most photos, and opening a photo at full size is slow.
 See [the results](#results).
 
+```bash
+pip install git+https://github.com/eran-str/blocks-and-guessing     # or a ready-made package, see below
+```
+
 **This is version 2:** new code, a new file format, exact copies, several cores. It cannot open files of version 1; that program is in
 the history of this repository (commit `768ecac`).
 
@@ -64,6 +68,31 @@ The file is sorted from large squares to small ones, so its beginning is already
 
 ![A lighthouse appearing step by step while more of one file is read](images/v2/growing.png)
 
+**Example: what is saved in every level.** Level 1 cuts one big square, level 10 cuts squares of 2x2 into single pixels:
+
+![For every level: the picture so far, where numbers are saved, number and size of the squares, and how many numbers are saved](images/v2/levels.png)
+
+<details>
+<summary>The same as a table, with the bytes of every level</summary>
+
+| Level | Squares to cut | Size of a square, pixels | Numbers in this level | Share of all numbers | Numbers saved (not 0) | Share that is saved | Bytes in the file |
+|---|---|---|---|---|---|---|---|
+| 1 | 1 x 1 = 1 | 1024 x 1024 | 3 | 0.000% | 3 | 100.0% | 24 |
+| 2 | 2 x 1 = 2 | 512 x 512 | 12 | 0.001% | 12 | 100.0% | 39 |
+| 3 | 3 x 2 = 6 | 256 x 256 | 54 | 0.005% | 54 | 100.0% | 76 |
+| 4 | 6 x 4 = 24 | 128 x 128 | 216 | 0.02% | 206 | 95.4% | 196 |
+| 5 | 12 x 8 = 96 | 64 x 64 | 864 | 0.07% | 703 | 81.4% | 559 |
+| 6 | 24 x 16 = 384 | 32 x 32 | 3,456 | 0.3% | 1,934 | 56.0% | 1,388 |
+| 7 | 48 x 32 = 1,536 | 16 x 16 | 13,824 | 1.2% | 4,657 | 33.7% | 3,088 |
+| 8 | 96 x 64 = 6,144 | 8 x 8 | 55,296 | 4.7% | 10,577 | 19.1% | 6,445 |
+| 9 | 192 x 128 = 24,576 | 4 x 4 | 221,184 | 18.8% | 25,224 | 11.4% | 13,816 |
+| 10 | 384 x 256 = 98,304 | 2 x 2 | 884,736 | 75.0% | 41,691 | 4.7% | 21,943 |
+| **all** | **131,073** | | **1,179,645** | **100%** | **85,061** | **7.2%** | **47,574** |
+
+</details>
+
+The last level holds 75% of all numbers, but the guesses are good enough that only 4.7% of them have to be saved.
+
 ### 5. If you want: a promise for every pixel
 
 With `--most 2`, no pixel value is off by more than 2: a last step stores what is still too far away. `--most 0` gives an exact copy.
@@ -78,89 +107,153 @@ With `--most 2`, no pixel value is off by more than 2: a last step stores what i
 
 The writer has to walk down like the reader, because both must guess from the same, slightly wrong picture.
 
-`squares.py` and `squares.c` have the same functions in the same order and write exactly the same files. Start with `squares.py`.
+`squares.py` and `squares.c` have the same functions in the same order and write exactly the same files. Start with
+[`squares.py`](blocks_and_guessing/squares.py).
 
 ## Use it
 
 Blocks + guessing files end in **`.sqg`** (square + guess), because `.bkg` is already taken by other programs.
 
-You need Python 3, `gcc` with OpenMP and the packages in `requirements.txt`. The C code is compiled automatically on first use. Tested on
-Linux only.
+### Install
 
-```bash
-pip install -r requirements.txt
+Ready-made packages with the C code inside are in [`compiled/`](compiled). They need Python 3.10 or newer and no compiler:
 
-python squares_fast.py encode photo.png photo.sqg                 # --q 6.5 is the default; smaller = better quality, larger file
-python squares_fast.py encode photo.png exact.sqg --q 2.5 --most 0       # an exact copy (it is smallest at about q 2.5)
-python squares_fast.py decode photo.sqg back.png
-python squares_fast.py decode photo.sqg small.png --halvings 1    # half the width and height; 2 = a quarter, ...
+| System | Command |
+|---|---|
+| Windows (64-bit) | `pip install https://github.com/eran-str/blocks-and-guessing/raw/main/compiled/blocks_and_guessing-2.0.0-py3-none-win_amd64.whl` |
+| Mac, Apple chip | `pip install https://github.com/eran-str/blocks-and-guessing/raw/main/compiled/blocks_and_guessing-2.0.0-py3-none-macosx_11_0_arm64.whl` |
+| Mac, Intel | `pip install https://github.com/eran-str/blocks-and-guessing/raw/main/compiled/blocks_and_guessing-2.0.0-py3-none-macosx_11_0_x86_64.whl` |
+| Linux (64-bit Intel or AMD) | `pip install https://github.com/eran-str/blocks-and-guessing/raw/main/compiled/blocks_and_guessing-2.0.0-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl` |
+| from the source, needs `gcc` | `pip install git+https://github.com/eran-str/blocks-and-guessing` |
 
-python test_squares.py                                            # C and Python must give identical files
+Each one was built on that system by [GitHub Actions](.github/workflows/build.yml) and passed the test there: all four write exactly the same
+files. On a Mac it uses one core, elsewhere up to four.
+
+### In Python
+
+```python
+import numpy as np
+from PIL import Image
+import blocks_and_guessing as bg
+
+picture = np.asarray(Image.open("photo.png").convert("RGB"))
+data, shown = bg.encode(picture, q=6.5)          # the file as bytes, and the picture that the reader will see
+exact, _ = bg.encode(picture, q=2.5, most=0)     # an exact copy
+
+back = bg.decode(data)
+small = bg.decode(data, halvings=1)              # half the width and height, reads only part of the file
 ```
 
-`squares.py` takes the same commands, but needs seconds instead of milliseconds.
+### On the command line
+
+```bash
+sqg encode photo.png photo.sqg                   # --q 6.5 is the default; smaller = better quality, larger file
+sqg encode photo.png exact.sqg --q 2.5 --most 0  # an exact copy (it is smallest at about q 2.5)
+sqg decode photo.sqg back.png
+sqg decode photo.sqg small.png --halvings 1      # half the width and height; 2 = a quarter, ...
+```
+
+`python blocks_and_guessing/squares.py` takes the same commands, but needs seconds instead of milliseconds.
 
 | `--q` | 12.3 | 9.2 | **6.6** | 4.0 | 2.8 |
 |---|---|---|---|---|---|
 | average SSIMULACRA2 score, 24 Kodak photos | 50 | 60 | **70** | 80 | 85 |
 
-From Python:
+### Without Python
 
-```python
-import squares_fast
-data, shown = squares_fast.encode(picture, q=6.5)      # picture: uint8 array, height x width x 3
-picture = squares_fast.decode(data)
-```
-
-Without Python, reading and writing `.ppm` pictures:
+`compiled/` also has small programs for the same four systems. They read and write only `.ppm` pictures. They are not signed, so Windows and
+Mac may warn before the first start. To compile it yourself:
 
 ```bash
-gcc -O3 -march=native -ffp-contract=off -fopenmp -DPROGRAM squares.c -o squares -lm
+gcc -O3 -march=native -ffp-contract=off -fopenmp -DPROGRAM blocks_and_guessing/squares.c -o squares -lm
 ./squares encode photo.ppm photo.sqg 6.5
 ./squares decode photo.sqg back.ppm
 ```
 
+### Files
+
 | File | What it is |
 |---|---|
-| `squares.py` | **start here to read:** the whole method in Python |
-| `squares.c` | the same method in C, to use |
-| `squares_fast.py` | Python commands for `squares.c` |
-| `test_squares.py` | checks that both write the same files |
+| [`blocks_and_guessing/squares.py`](blocks_and_guessing/squares.py) | **start here to read:** the whole method in Python |
+| [`blocks_and_guessing/squares.c`](blocks_and_guessing/squares.c) | the same method in C, to use |
+| [`blocks_and_guessing/squares_fast.py`](blocks_and_guessing/squares_fast.py) | runs the C code from Python |
+| [`tests/test_squares.py`](tests/test_squares.py) | checks that both write the same files, on every system |
+| [`compiled/`](compiled) | packages and programs for Windows, Mac and Linux |
 
 ## Results
+
+In every table and chart, minus means that version 2 is **smaller**. JPEG is the usual writer (Pillow); better ones such as mozjpeg and jpegli
+were not compared with version 2. Version 1 files were 4% to 12% larger than theirs at scores of 50 to 70.
+
+### Normal use: photos at the same visible quality
 
 24 Kodak photos (768x512), one processor core, every format at about the same **SSIMULACRA2** score, which is fitted to what people see:
 
 ![File size, saving and opening times of seven image formats](images/v2/scoreboard.png)
 
-File size of version 2 against each format at exactly the same score (minus = version 2 is smaller):
-
-| Photos, score | JPEG (Pillow) | WebP | JPEG 2000 | JPEG XL | AVIF | version 1 |
-|---|---|---|---|---|---|---|
-| 24 Kodak photos, 70 | -24% | -13% | -20% | +4% | +15% | -15% |
-| 14 larger photos (CLIC, 2.7 million pixels), 70 | -39% | -26% | -23% | +3% | +13% | -13% |
-| the same larger photos, 80 | -36% | -31% | -24% | +4% | +3% | -11% |
-
-**The measure matters.** At equal SSIM of the brightness, version 2 is no smaller than version 1 on the Kodak photos, and WebP is 2% to 3%
-smaller than both. Some settings were chosen with SSIMULACRA2 on 12 of the Kodak photos; none of the larger photos were used for that. Better
-JPEG writers such as mozjpeg and jpegli were not compared with version 2. Version 1 files were 4% to 12% larger than theirs at scores of 50 to 70.
+The same photo in six formats, at most 14 KB each:
 
 ![A lighthouse in six formats at about 14 KB](images/v2/formats.png)
 
-### Exact copies
+### Exact copies: nothing is lost
 
-`--q 2.5 --most 0`, every copy checked pixel by pixel. Averages; the other formats on one core:
+![File sizes of exact copies for photos, larger photos and text](images/v2/exact.png)
 
-| 24 Kodak photos | Size | Save | Open |
-|---|---|---|---|
-| **Version 2, 1 core** | **541 KB** | **61 ms** | **60 ms** |
-| **Version 2, 4 cores** | **541 KB** | **26 ms** | **23 ms** |
-| PNG (Pillow) | 649 KB | 100 ms | 11 ms |
-| WebP, lossless | 461 KB | 198 ms | 8 ms |
-| JPEG XL, lossless | 412 KB | 510 ms | 100 ms |
+| 24 Kodak photos, exact copies | Size | Against PNG | Save | Open |
+|---|---|---|---|---|
+| **Version 2, 1 core** | **541 KB** | **-17%** | **61 ms** | **60 ms** |
+| **Version 2, 4 cores** | **541 KB** | **-17%** | **26 ms** | **23 ms** |
+| PNG (Pillow) | 649 KB | | 100 ms | 11 ms |
+| WebP, lossless | 461 KB | -29% | 198 ms | 8 ms |
+| JPEG XL, lossless | 412 KB | -37% | 510 ms | 100 ms |
 
-So on photos it is 17% smaller than PNG and quick to save, but WebP and JPEG XL are smaller still. **For screenshots and text use something
-else:** on 7 such pictures an exact copy took 348 KB, against 113 KB for PNG and 50 KB for WebP.
+Exact copies of photos are smaller than PNG (on all 29 photos tested) and quick to save, but WebP and JPEG XL are smaller still, and PNG opens
+faster. **For text and screenshots use something else.** Written with `--q 2.5 --most 0`; the other formats ran on one core.
+
+### Different kinds of pictures, and a second measure
+
+![Size of version 2 against six formats, for four kinds of pictures and two quality measures](images/v2/kinds.png)
+
+- **The measure matters.** At equal SSIM, version 2 is no smaller than version 1, and WebP is about equal on two of the three photo sets. SSIM
+  compares only the brightness in small windows; SSIMULACRA2 also looks at colour and was fitted to people's judgements.
+- Some settings were chosen with SSIMULACRA2 on 12 of the Kodak photos. None of the larger photos were used for that.
+- AVIF makes smaller files in every column, and far smaller ones for text.
+
+### SSIM: the same photos at other qualities
+
+Size of version 2 against each format, 24 Kodak photos at equal SSIM of the brightness:
+
+| SSIM | JPEG | JPEG 2000 | WebP | JPEG XL | AVIF | version 1 |
+|---|---|---|---|---|---|---|
+| 0.90 | -24% | -10% | +2% | -5% | +28% | -1% |
+| 0.92 | -26% | -9% | +3% | -3% | +27% | -1% |
+| 0.94 | -26% | -8% | +3% | -1% | +24% | 0% |
+| 0.97 | -27% | -7% | +3% | +3% | +18% | +1% |
+
+And at equal SSIMULACRA2 score:
+
+| Score | JPEG | JPEG 2000 | WebP | JPEG XL | AVIF | version 1 |
+|---|---|---|---|---|---|---|
+| 50 | -29% | -24% | -15% | +2% | +18% | -18% |
+| 60 | -25% | -22% | -14% | +4% | +17% | -17% |
+| 70 | -24% | -20% | -13% | +4% | +15% | -15% |
+| 80 | -25% | -18% | -15% | +3% | +6% | -13% |
+
+### Large photos: speed
+
+![Opening and saving times for photos of about 10 million pixels](images/v2/large_speed.png)
+
+Opening at half size reads only part of the file, so it is quick even on one core.
+
+### Does it get better with more pixels?
+
+Only against JPEG and WebP. The same 14 CLIC photos at three sizes, SSIMULACRA2 of 70:
+
+| Width and height | JPEG | WebP | JPEG 2000 | AVIF | JPEG XL |
+|---|---|---|---|---|---|
+| a quarter | -33% | -21% | -29% | +9% | -8% |
+| half | -38% | -25% | -28% | +8% | -5% |
+| full (2.7 million pixels) | -39% | -26% | -23% | +13% | +3% |
 
 ## Limits
 
@@ -185,7 +278,8 @@ is missing.
 | Skipping empty areas | zerotrees (Shapiro, 1993) |
 | Several picture sizes in one file | JPEG 2000 |
 
-The photos come from the [Kodak test set](https://r0k.us/graphics/kodak/). The pictures directly in `images/` belong to version 1 and to the
+The photos shown here come from the [Kodak test set](https://r0k.us/graphics/kodak/). The larger test photos are from
+[CLIC](https://www.compression.cc/) and [imagecompression.info](https://imagecompression.info/test_images/). The pictures directly in `images/` belong to version 1 and to the
 blog post about it; those in `images/v2/` are new.
 
 ## Licence

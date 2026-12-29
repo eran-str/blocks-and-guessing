@@ -20,7 +20,12 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#ifdef __linux__
 #include <sys/mman.h>
+#endif
+#ifdef _OPENMP
+#include <omp.h>
+#endif
 
 /* The settings. "Writer only" ones can change without making old files unreadable. */
 static const float COLOUR_STEP = 1.5f; /* colours are rounded more coarsely than brightness */
@@ -42,7 +47,7 @@ enum { LEVELS = 17, HEAD = 8, BORDER = 2 };
 typedef struct {
     uint32_t low, high, value;
     uint8_t *bytes;
-    long at, size;
+    int64_t at, size;
     int writing;
 } Coder;
 typedef struct {
@@ -56,7 +61,7 @@ static void __attribute__((constructor)) fill_tables(void) {
     for (int i = 0; i < 4096; i++) COST[i] = (int32_t)(.5 - 65536 * log2((i + .5) / 4096));
 }
 
-static void make_room(Coder *c, long more) {
+static void make_room(Coder *c, int64_t more) {
     if (c->writing && c->at + more > c->size) c->bytes = realloc(c->bytes, c->size = 2 * c->size + more);
 }
 
@@ -127,18 +132,18 @@ static int choose(float wanted, Chance (*chance)[GROUPS], int group) {
 /* ==================== 2. grids of values, with a border of 2 ==================== */
 
 typedef struct {
-    char *start;
+    char *all, *start; /* start = the first address in `all` that is a multiple of 2 MB */
     size_t used, size;
 } Memory;
 typedef struct {
     float *first;
     int height, width;
-    long next; /* distance from row to row */
+    int64_t next; /* distance from row to row */
 } Grid;
 typedef struct { /* the same for sizes of stored numbers, at most 255 */
     uint8_t *first;
     int height, width;
-    long next;
+    int64_t next;
 } Small;
 
 static inline float *row(Grid g, int y) { return g.first + y * g.next; }
@@ -156,12 +161,12 @@ static void *take(Memory *m, size_t bytes) {
     return p;
 }
 static Grid grid(Memory *m, int height, int width) {
-    long next = (width + 2 * BORDER + 15) & ~15;
+    int64_t next = (width + 2 * BORDER + 15) & ~15;
     float *p = take(m, sizeof(float) * next * (height + 2 * BORDER));
     return (Grid){p + BORDER * next + BORDER, height, width, next};
 }
 static Small small(Memory *m, int height, int width) {
-    long next = (width + 2 * BORDER + 63) & ~63;
+    int64_t next = (width + 2 * BORDER + 63) & ~63;
     size_t bytes = next * (height + 2 * BORDER);
     uint8_t *p = memset(take(m, bytes), 0, bytes);
     return (Small){p + BORDER * next + BORDER, height, width, next};
@@ -180,6 +185,13 @@ static void repeat_edges(Grid g) {
 }
 
 enum { MANY = 2 * STRIP }; /* fewer rows than this are not worth several cores */
+static int CORES = 1;      /* used only when compiled with -fopenmp */
+void squares_cores(int cores) { CORES = cores < 1 ? 1 : cores; }
+static void __attribute__((constructor)) count_cores(void) {
+#ifdef _OPENMP
+    squares_cores(omp_get_num_procs() < 4 ? omp_get_num_procs() : 4); /* more than 4 did not help in our tests */
+#endif
+}
 
 
 /* ==================== 3. one cut: four points <-> their average and three differences ==================== */
@@ -197,7 +209,7 @@ static Differences differences(Memory *m, int height, int width) {
 /* A last row or column without a partner is compared with itself. */
 static void cut(Grid points, Grid average, Differences difference) {
     int pairs = points.width / 2;
-#pragma omp parallel for if (average.height >= MANY)
+#pragma omp parallel for num_threads(CORES) if (average.height >= MANY)
     for (int y = 0; y < average.height; y++) {
         const float *up = row(points, 2 * y), *down = 2 * y + 1 < points.height ? row(points, 2 * y + 1) : up;
         float *restrict m = row(average, y), *restrict tb = row(difference.way[0], y),
@@ -216,7 +228,7 @@ static void cut(Grid points, Grid average, Differences difference) {
 }
 
 static void join(Grid average, Differences difference, Grid points) {
-#pragma omp parallel for if (average.height >= MANY)
+#pragma omp parallel for num_threads(CORES) if (average.height >= MANY)
     for (int y = 0; y < average.height; y++) {
         const float *m = row(average, y), *tb = row(difference.way[0], y), *lr = row(difference.way[1], y),
                     *di = row(difference.way[2], y);
@@ -238,7 +250,7 @@ static void join(Grid average, Differences difference, Grid points) {
 static void guess(Grid points, Differences out) {
     static const float A = -.0234375f, B = .2265625f, C = .8671875f, D = -.0703125f;
     int width = points.width;
-#pragma omp parallel for if (points.height >= MANY)
+#pragma omp parallel for num_threads(CORES) if (points.height >= MANY)
     for (int y = 0; y < points.height; y++) {
         const float *p2 = row(points, y - 2), *p1 = row(points, y - 1), *p0 = row(points, y), *n1 = row(points, y + 1),
                     *n2 = row(points, y + 2);
@@ -271,10 +283,10 @@ static void guess(Grid points, Differences out) {
 /* Better guess for squares whose 4 neighbours are finished: trust the direction in which the picture changes
  * least. */
 static void side_guess(Grid points, Grid difference, Grid smooth, int left_right, Grid out) {
-    long across = left_right ? 1 : points.next, along = left_right ? points.next : 1,
+    int64_t across = left_right ? 1 : points.next, along = left_right ? points.next : 1,
          across_d = left_right ? 1 : difference.next, along_d = left_right ? difference.next : 1;
     int height = points.height, width = points.width;
-#pragma omp parallel for if (height >= MANY)
+#pragma omp parallel for num_threads(CORES) if (height >= MANY)
     for (int y = 0; y < height; y++) {
         const float *m = row(points, y), *d = row(difference, y), *s = row(smooth, y);
         float *restrict g = row(out, y);
@@ -300,7 +312,7 @@ static void side_guess(Grid points, Grid difference, Grid smooth, int left_right
 static void diagonal_guess(Differences difference, Grid out) {
     repeat_edges(difference.way[0]);
     repeat_edges(difference.way[1]);
-#pragma omp parallel for if (out.height >= MANY)
+#pragma omp parallel for num_threads(CORES) if (out.height >= MANY)
     for (int y = 0; y < out.height; y++) {
         const float *tb = row(difference.way[0], y), *above = row(difference.way[1], y - 1),
                     *below = row(difference.way[1], y + 1);
@@ -312,7 +324,7 @@ static void diagonal_guess(Differences difference, Grid out) {
 /* Colours usually change where brightness changes: add (correction of the brightness) x (how much colour
  * followed brightness nearby). */
 static void follow_brightness(Grid bright, Differences correction, Grid colour, Differences out) {
-#pragma omp parallel for if (colour.height >= MANY)
+#pragma omp parallel for num_threads(CORES) if (colour.height >= MANY)
     for (int y = 0; y < colour.height; y++) {
         const float *b[3], *c[3];
         for (int i = 0; i < 3; i++) {
@@ -366,7 +378,7 @@ typedef struct {
     Chances learned[3][5]; /* the chances at the end of the level before */
 } Codec;
 
-static int halved(int size, int times) { return (int)(((long)size + (1L << times) - 1) >> times); }
+static int halved(int size, int times) { return (int)(((int64_t)size + ((int64_t)1 << times) - 1) >> times); }
 static int strips_in(int rows) { return rows < 2 * STRIP ? 1 : rows / STRIP; }
 static int strip_start(const Codec *s, int strip, int rows) { return strip == s->strips ? rows : strip * STRIP; }
 
@@ -376,12 +388,12 @@ static void mark_empty(Codec *s, int c, int level, float step, Differences expec
     Channel *me = &s->channel[c];
     int height = me->points.height, width = me->points.width;
     Small before = me->empty, bright = s->channel[0].empty;
-#pragma omp parallel for schedule(dynamic) if (s->strips > 1)
+#pragma omp parallel for num_threads(CORES) schedule(dynamic) if (s->strips > 1)
     for (int strip = 0; strip < s->strips; strip++) {
         Chance chance[24];
         for (int i = 0; i < 24; i++) chance[i] = (Chance){32768, 0};
         int first = strip_start(s, strip, height) / SIDE, last = halved(strip_start(s, strip + 1, height), 4);
-        make_room(&s->coder[strip], 4L * (last - first) * empty.width + 64);
+        make_room(&s->coder[strip], (int64_t)4 * (last - first) * empty.width + 64);
         for (int y = first; y < last; y++)
             for (int x = 0; x < empty.width; x++) {
                 int quiet = 1, bottom = (y + 1) * SIDE < height ? (y + 1) * SIDE : height,
@@ -443,7 +455,7 @@ static void surroundings(const Codec *s, int c, int j, int y, int from, const fl
 
 /* Sizes of the finished neighbours in the same way. rows = finished rows above in this strip (the strip above
  * may not be ready). */
-static inline int neighbours(const uint8_t *here, long next, int turn, int rows) {
+static inline int neighbours(const uint8_t *here, int64_t next, int turn, int rows) {
     const uint8_t *up = here - next, *down = here + next;
     int corners = rows ? up[-1] + up[1] : 0;
     if (turn == 0) return corners + 2 * (here[-1] + (rows ? up[0] : 0));
@@ -468,7 +480,7 @@ static void correct_strip(Codec *s, int c, int level, int j, int turn, float ste
     for (int y = first; y < at_most(tall, last); y++) {
         const float *g = row(guess, y), *truth = s->writing ? row(s->channel[c].truth[level].way[j], y) : NULL;
         float *o = row(out, y);
-        make_room(&coder, 64L * wide + 64);
+        make_room(&coder, (int64_t)64 * wide + 64);
         for (int from = 0; from < wide; from += SIDE) {
             int to = at_most(wide, from + SIDE), start = from + (turn ? (y + turn + 1) & 1 : 0), by = turn ? 2 : 1;
             uint8_t far[SIDE], hint[SIDE];
@@ -495,7 +507,7 @@ static void correct_strip(Codec *s, int c, int level, int j, int turn, float ste
 
 static void correct(Codec *s, int c, int level, int j, int turn, float step, Grid guess, Grid out, const Small *size,
                     Small empty) {
-#pragma omp parallel for schedule(dynamic) if (s->strips > 1)
+#pragma omp parallel for num_threads(CORES) schedule(dynamic) if (s->strips > 1)
     for (int strip = 0; strip < s->strips; strip++)
         correct_strip(s, c, level, j, turn, step, guess, out, size, empty, strip);
     memcpy(s->learned[c][turn == 2 ? j + 3 : j], s->chances[s->strips / 2], sizeof(Chances));
@@ -523,7 +535,7 @@ static void refine(Codec *s, int c, int level) {
     size_t keep = m->used;
     Differences expected = differences(m, height, width), result = differences(m, height, width);
     Grid better = grid(m, height, width);
-#pragma omp parallel for if (height >= MANY)
+#pragma omp parallel for num_threads(CORES) if (height >= MANY)
     for (int y = 0; y < height; y++)
         for (int j = 0; j < 3; j++) memset(row(result.way[j], y), 0, width * sizeof(float));
     repeat_edges(points);
@@ -538,7 +550,7 @@ static void refine(Codec *s, int c, int level) {
         }
         diagonal_guess(result, better);
         correct(s, c, level, 2, 0, step, better, result.way[2], size, empty);
-#pragma omp parallel for if (height >= MANY)
+#pragma omp parallel for num_threads(CORES) if (height >= MANY)
         for (int y = 0; y < height; y++)
             for (int j = 0; j < 3; j++)
                 for (int x = 0; x < width; x++)
@@ -567,7 +579,7 @@ static void open_level(Codec *s, int strips, const uint8_t **file, const uint8_t
     for (int i = 0; i < strips; i++)
         for (int shift = 0, more = 1; more && shift < 35; shift += 7) {
             int byte = *file < end ? *(*file)++ : 0;
-            s->coder[i].size |= (long)(byte & 127) << shift;
+            s->coder[i].size |= (int64_t)(byte & 127) << shift;
             more = byte > 127;
         }
     for (int i = 0; i < strips; i++) {
@@ -581,7 +593,7 @@ static void open_level(Codec *s, int strips, const uint8_t **file, const uint8_t
 
 static void close_level(Codec *s, Coder *file) {
     if (!s->writing) return;
-    long all = 0;
+    int64_t all = 0;
     for (int i = 0; i < s->strips; i++) {
         Coder *c = &s->coder[i];
         make_room(c, 1);
@@ -590,9 +602,9 @@ static void close_level(Codec *s, Coder *file) {
         while (c->at && !c->bytes[c->at - 1]) c->at--;
         all += c->at;
     }
-    make_room(file, all + 5L * s->strips);
+    make_room(file, all + (int64_t)5 * s->strips);
     for (int i = 0; i < s->strips; i++) {
-        long n = s->coder[i].at;
+        int64_t n = s->coder[i].at;
         while (n > 127) {
             file->bytes[file->at++] = (n & 127) | 128;
             n >>= 7;
@@ -635,7 +647,7 @@ static void repair(Codec *s, int most, const uint8_t *truth, uint8_t *shown, Cod
     /* green first; red and blue are stored as a difference to it */
     static const int ORDER[3] = {1, 0, 2};
     open_level(s, strips_in(height), in, end);
-#pragma omp parallel for schedule(dynamic) if (s->strips > 1)
+#pragma omp parallel for num_threads(CORES) schedule(dynamic) if (s->strips > 1)
     for (int strip = 0; strip < s->strips; strip++) {
         Coder coder = s->coder[strip];
         int first = strip_start(s, strip, height), last = strip_start(s, strip + 1, height);
@@ -646,9 +658,9 @@ static void repair(Codec *s, int most, const uint8_t *truth, uint8_t *shown, Cod
         for (int y = first; y < last; y++) {
             const uint8_t *numbers[3];
             for (int j = 0; j < 3; j++) numbers[j] = line(s->channel[0].size[j], y / 2);
-            make_room(&coder, 200L * width + 64);
+            make_room(&coder, (int64_t)200 * width + 64);
             for (int x = 0; x < width; x++) {
-                uint8_t *p = shown + 3 * ((long)y * width + x);
+                uint8_t *p = shown + 3 * ((int64_t)y * width + x);
                 const uint8_t *t = truth ? truth + (p - shown) : NULL;
                 int green = 0;
                 int far = at_most(6, numbers[0][x / 2] + numbers[1][x / 2] + numbers[2][x / 2]);
@@ -682,9 +694,9 @@ static void repair(Codec *s, int most, const uint8_t *truth, uint8_t *shown, Cod
 /* ==================== 8. pictures <-> files ==================== */
 
 static void to_planes(const uint8_t *rgb, Codec *s) { /* brightness and two colours, as in JPEG */
-#pragma omp parallel for if (s->height >= MANY)
+#pragma omp parallel for num_threads(CORES) if (s->height >= MANY)
     for (int y = 0; y < s->height; y++) {
-        const uint8_t *p = rgb + 3L * y * s->width;
+        const uint8_t *p = rgb + (int64_t)3 * y * s->width;
         float *restrict o[3];
         for (int c = 0; c < 3; c++) o[c] = row(s->channel[c].average[s->levels], y);
         float *restrict b = o[0], *restrict u = o[1], *restrict v = o[2];
@@ -703,11 +715,11 @@ static inline uint8_t pixel(float v) {
 }
 static void to_picture(const Codec *s, uint8_t *rgb) {
     int width = s->channel[0].points.width;
-#pragma omp parallel for if (s->channel[0].points.height >= MANY)
+#pragma omp parallel for num_threads(CORES) if (s->channel[0].points.height >= MANY)
     for (int y = 0; y < s->channel[0].points.height; y++) {
         const float *b = row(s->channel[0].points, y), *u = row(s->channel[1].points, y),
                     *v = row(s->channel[2].points, y);
-        uint8_t *restrict p = rgb + 3L * y * width;
+        uint8_t *restrict p = rgb + (int64_t)3 * y * width;
         for (int x = 0; x < width; x++) {
             p[3 * x] = pixel(b[x] + 1.402f * v[x]);
             p[3 * x + 1] = pixel(b[x] - .344136f * u[x] - .714136f * v[x]);
@@ -720,14 +732,15 @@ static void to_picture(const Codec *s, uint8_t *rgb) {
 static int start(Codec *s, int writing, int height, int width, int q256) {
     *s = (Codec){.writing = writing, .height = height, .width = width, .q = q256 / 256.f};
     /* one square covers the whole picture */
-    while (1L << s->levels < (height > width ? height : width)) s->levels++;
+    while ((int64_t)1 << s->levels < (height > width ? height : width)) s->levels++;
     if (s->levels < 1) s->levels = 1;
     int strips = strips_in(height);
     s->memory.size = (size_t)(height + 72) * (width + 96) * 72 + (1 << 20);
-    s->memory.start = aligned_alloc(1 << 21, (s->memory.size + (1 << 21)) >> 21 << 21);
+    s->memory.all = malloc(s->memory.size + (1 << 21));
+    s->memory.start = (char *)(((uintptr_t)s->memory.all + (1 << 21) - 1) >> 21 << 21);
     s->coder = calloc(strips, sizeof(Coder));
     s->chances = malloc(strips * sizeof(Chances));
-    if (!s->memory.start || !s->coder || !s->chances) return 0;
+    if (!s->memory.all || !s->coder || !s->chances) return 0;
 #ifdef MADV_HUGEPAGE
     madvise(s->memory.start, s->memory.size, MADV_HUGEPAGE);
 #endif
@@ -745,13 +758,13 @@ static void finish(Codec *s) {
     for (int i = 0; s->writing && s->coder && i < strips_in(s->height); i++) free(s->coder[i].bytes);
     free(s->coder);
     free(s->chances);
-    free(s->memory.start);
+    free(s->memory.all);
 }
 
 /* rgb: height x width x 3 bytes. q: rounding step of the smallest squares, smaller = better.
  * most: largest allowed error of any pixel value, 0 = exact copy, -1 = no promise.
  * shown: NULL, or room for the picture the reader will see. Returns the size of *file (free it), or -1. */
-long squares_encode(const uint8_t *rgb, int height, int width, double q, int most, uint8_t **file, uint8_t *shown) {
+int64_t squares_encode(const uint8_t *rgb, int height, int width, double q, int most, uint8_t **file, uint8_t *shown) {
     int q256 = (int)rint(q * 256);
     Codec s;
     if (height < 1 || width < 1 || height > 65535 || width > 65535 || q256 < 64 || q256 > 65535 || most < -1 ||
@@ -781,7 +794,7 @@ long squares_encode(const uint8_t *rgb, int height, int width, double q, int mos
     /* top down */
     rebuild(&s, s.levels, &out, NULL, NULL);
 
-    uint8_t *own = most >= 0 && !shown ? malloc(3L * height * width) : NULL, *picture = shown ? shown : own;
+    uint8_t *own = most >= 0 && !shown ? malloc((int64_t)3 * height * width) : NULL, *picture = shown ? shown : own;
     if (picture) to_picture(&s, picture);
     if (most >= 0) repair(&s, most, rgb, picture, &out, NULL, NULL);
     free(own);
@@ -792,7 +805,7 @@ long squares_encode(const uint8_t *rgb, int height, int width, double q, int mos
 
 /* Size of the picture in this file after `halvings` (1 = half the width and height, 2 = a quarter, ...). Returns
  * -1 if it is not such a file. */
-int squares_size(const uint8_t *file, long size, int halvings, int *height, int *width) {
+int squares_size(const uint8_t *file, int64_t size, int halvings, int *height, int *width) {
     if (size < HEAD || file[0] != '2' || halvings < 0) return -1;
     int h = file[1] | file[2] << 8, w = file[3] | file[4] << 8, times = halvings < 16 ? halvings : 16;
     if (!h || !w || (file[5] | file[6] << 8) < 64 || file[7] > 101) return -1;
@@ -802,7 +815,7 @@ int squares_size(const uint8_t *file, long size, int halvings, int *height, int 
 }
 
 /* Fills rgb (height x width x 3 from squares_size). Returns how many bytes of the file were needed, or -1. */
-long squares_decode(const uint8_t *file, long size, int halvings, uint8_t *rgb) {
+int64_t squares_decode(const uint8_t *file, int64_t size, int halvings, uint8_t *rgb) {
     int h, w;
     Codec s;
     const uint8_t *in = file + HEAD, *end = file + size;
@@ -832,7 +845,7 @@ int main(int argc, char **argv) {
     FILE *f = fopen(argv[2], "rb");
     if (!f) return fail("cannot open the input");
     fseek(f, 0, SEEK_END);
-    long size = ftell(f);
+    int64_t size = ftell(f);
     rewind(f);
     uint8_t *in = malloc(size + 1), *out;
     size = fread(in, 1, size, f);
@@ -843,19 +856,19 @@ int main(int argc, char **argv) {
     if (!f) return fail("cannot open the output");
     if (argv[1][0] == 'e') {
         if (sscanf((char *)in, "P6 %d %d 255%n", &width, &height, &used) != 2 || !used ||
-            size < used + 1 + 3L * width * height)
+            size < used + 1 + (int64_t)3 * width * height)
             return fail("the input must be a P6 .ppm picture");
-        long n = squares_encode(in + used + 1, height, width, argc > 4 ? atof(argv[4]) : 6.5,
+        int64_t n = squares_encode(in + used + 1, height, width, argc > 4 ? atof(argv[4]) : 6.5,
                                 argc > 5 ? atoi(argv[5]) : -1, &out, NULL);
         if (n < 0) return fail("sides must be 1 to 65535, q 0.25 to 255, most -1 to 100");
         fwrite(out, 1, n, f);
     } else {
         int halvings = argc > 4 ? atoi(argv[4]) : 0;
         if (squares_size(in, size, halvings, &height, &width)) return fail("not a .sqg file");
-        out = malloc(3L * height * width);
+        out = malloc((int64_t)3 * height * width);
         if (!out || squares_decode(in, size, halvings, out) < 0) return fail("not enough memory");
         fprintf(f, "P6\n%d %d\n255\n", width, height);
-        fwrite(out, 3, (long)height * width, f);
+        fwrite(out, 3, (int64_t)height * width, f);
     }
     fclose(f);
     free(in);

@@ -1,3 +1,6 @@
 __pycache__/
 *.sqg
 /squares
+/build/
+/dist/
+*.egg-info/
