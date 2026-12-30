@@ -275,7 +275,9 @@ faster. **For text and screenshots use something else.** Written with `--q 2.5 -
 
 - **The measure matters.** At equal SSIM, version 2 is no smaller than version 1, and WebP is about equal on two of the three photo sets. SSIM
   compares only the brightness in small windows; SSIMULACRA2 also looks at colour and was fitted to people's judgements.
-- Some settings were chosen with SSIMULACRA2 on 12 of the Kodak photos. None of the larger photos were used for that.
+- **Note on the settings.** Eight numbers in the code are defaults picked by hand: `SMALLEST`, `SMALL`, `MEMORY`, `CARRY`, `QUIET`, `WORTH`,
+  `COLOUR_STEP` and `PULL`. I tried a few values for each, mostly on Kodak photos, and kept a middle one. `SMALLEST` and `SMALL` were also
+  compared on 14 CLIC photos, 4 of which are among the 14 CLIC photos in these results. I don't consider this fine-tuning, and nothing was trained.
 - AVIF makes smaller files in every column, and far smaller ones for text.
 
 ### SSIM: the same photos at other qualities
@@ -329,6 +331,28 @@ Size of version 2 at equal SSIMULACRA2 score, 24 Kodak photos (in brackets: on h
 
 For every photo and writer, the smaller of two JPEG colour settings (4:2:0 and 4:4:4) was used, and progressive files for libjpeg-turbo. That is why
 the first column differs a little from the other tables. Not compared at equal SSIM.
+
+### How much does the guessing save?
+
+The same program with the guesses switched off in both writer and reader (every guess is 0). The squares, the rounding, the coder and the
+rule for dropping small numbers stay the same. Tested on 27 full-size CLIC photos that were not used to choose any setting. File size compared
+with no guessing, at equal quality:
+
+| Guesses switched on | SSIMULACRA2 70 | SSIM 0.94 | Equal error (RMSE 4) |
+|---|---|---|---|
+| smooth only | -24% | -23% | -30% |
+| chessboard only | -11% | -14% | -10% |
+| colour only | -6% | -5% | -12% |
+| smooth + chessboard | -26% | -24% | -31% |
+| smooth + diagonal | -25% | -24% | -31% |
+| smooth + colour | -27% | -25% | -35% |
+| **all (version 2)** | **-31%** | **-29%** | **-38%** |
+
+- Most of the gain comes from the smooth guess.
+- It depends on the photo: from 5% to 53% smaller at a score of 70, with a median of 28%. On 12 Kodak photos the average is 17%.
+- The settings were chosen with the guesses on. With settings tuned for the version without guesses, used in both, the gain is about the same: 31%, 28% and 38%.
+- The chessboard order stays on in every row; only the guess from the finished neighbours is switched off.
+- Not every photo reaches every quality: 27 photos at the score of 70, 18 to 24 at the SSIM, 23 to 25 at the error.
 
 ## Limits
 
