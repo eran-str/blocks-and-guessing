@@ -254,22 +254,6 @@ One photo at three ratios (part of the picture):
 
 Exact copies of the same 24 photos: version 2 reaches 2.1:1, PNG 1.8:1, WebP 2.5:1, JPEG XL 2.8:1.
 
-### Better JPEG writers
-
-The other tables compare with the default JPEG writer, libjpeg-turbo, because that is what Pillow and many other programs and libraries use.
-mozjpeg and jpegli are newer writers that make smaller files, which any JPEG reader can open. Version 2 is smaller than those too, but by less.
-Size of version 2 at equal SSIMULACRA2 score, 24 Kodak photos (in brackets: on how many photos it is smaller):
-
-| Score | libjpeg-turbo (default) | mozjpeg 4.1.5 | jpegli 0.11.1 |
-|---|---|---|---|
-| 50 | -29% (24) | -14% (23) | -9% (18) |
-| 60 | -24% (24) | -12% (22) | -8% (20) |
-| 70 | -22% (24) | -12% (24) | -8% (24) |
-| 80 | -23% (24) | -17% (24) | -13% (24) |
-
-For every photo and writer, the smaller of two JPEG colour settings (4:2:0 and 4:4:4) was used, and progressive files for libjpeg-turbo. That is why
-the first column differs a little from the other tables. Not compared at equal SSIM.
-
 ### Exact copies: nothing is lost
 
 ![File sizes of exact copies for photos, larger photos and text](images/v2/exact.png)
@@ -329,6 +313,22 @@ Only against JPEG and WebP. The same 14 CLIC photos at three sizes, SSIMULACRA2 
 | a quarter | -33% | -21% | -29% | +9% | -8% |
 | half | -38% | -25% | -28% | +8% | -5% |
 | full (2.7 million pixels) | -39% | -26% | -23% | +13% | +3% |
+
+### Better JPEG writers
+
+The other tables compare with the default JPEG writer, libjpeg-turbo, because that is what Pillow and many other programs and libraries use.
+mozjpeg and jpegli are newer writers that make smaller files, which any JPEG reader can open. Version 2 is smaller than those too, but by less.
+Size of version 2 at equal SSIMULACRA2 score, 24 Kodak photos (in brackets: on how many photos it is smaller):
+
+| Score | libjpeg-turbo (default) | mozjpeg 4.1.5 | jpegli 0.11.1 |
+|---|---|---|---|
+| 50 | -29% (24) | -14% (23) | -9% (18) |
+| 60 | -24% (24) | -12% (22) | -8% (20) |
+| 70 | -22% (24) | -12% (24) | -8% (24) |
+| 80 | -23% (24) | -17% (24) | -13% (24) |
+
+For every photo and writer, the smaller of two JPEG colour settings (4:2:0 and 4:4:4) was used, and progressive files for libjpeg-turbo. That is why
+the first column differs a little from the other tables. Not compared at equal SSIM.
 
 ## Limits
 
