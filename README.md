@@ -347,10 +347,17 @@ Many programs and libraries use it by default, so it is the JPEG you usually get
 
 ### Close to the true pixels, or pleasant to the eye?
 
-![Seven dots: distance to the true pixels against the SSIMULACRA2 score, at two file sizes](images/v2/dots.png)
+![Four charts with seven dots each: distance to the true pixels against the SSIMULACRA2 score (top) and against ColorVideoVDP (bottom), at two file sizes](images/v2/dots.png)
 
-Every dot is one format, all at the same file size. Left is closer to the true pixels, up is a better score. JPEG 2000 is close to the pixels
-but scores low; JPEG XL is the other way round. AVIF is best at both, and version 2.3 is the next one that does well at both.
+Every dot is one format, all at the same file size. Left is closer to the true pixels, up is a better score.
+
+- **Top row, SSIMULACRA2:** a score fitted to the opinions of many people. JPEG 2000 is close to the pixels but scores low; JPEG XL is the other way round.
+- **Bottom row, [ColorVideoVDP](https://github.com/gfxdisp/ColorVideoVDP):** a model of the human eye that knows the size of the screen and how far away you sit.
+  10 means that no difference can be seen.
+
+AVIF is best on all of them. Version 2.3 is better than 2.0 on both scores, but slightly further from the true pixels. **The two scores do not agree
+about JPEG:** SSIMULACRA2 puts it far below version 2.3, while ColorVideoVDP puts it slightly above at 58 KB and slightly below at 29 KB.
+So a single score does not settle which picture looks better.
 
 ### Normal use: photos at the same visible quality
 
