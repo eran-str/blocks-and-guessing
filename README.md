@@ -25,10 +25,10 @@ Packages to download by hand, and programs that work without Python, are in [`co
 
 | System | For Python (`pip install`) | Without Python (`.ppm` pictures only) |
 |---|---|---|
-| **Windows, 64-bit** | [Python package](compiled/blocks_and_guessing-2.0.0-py3-none-win_amd64.whl) | [program](compiled/squares-windows-x86_64.exe) |
-| **Mac, Apple chip** | [Python package](compiled/blocks_and_guessing-2.0.0-py3-none-macosx_11_0_arm64.whl) | [program](compiled/squares-mac-arm64) |
-| **Mac, Intel** | [Python package](compiled/blocks_and_guessing-2.0.0-py3-none-macosx_11_0_x86_64.whl) | [program](compiled/squares-mac-x86_64) |
-| **Linux, 64-bit Intel or AMD** | [Python package](compiled/blocks_and_guessing-2.0.0-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl) | [program](compiled/squares-linux-x86_64) |
+| **Windows, 64-bit** | [Python package](compiled/blocks_and_guessing-2.3.0-py3-none-win_amd64.whl) | [program](compiled/squares-windows-x86_64.exe) |
+| **Mac, Apple chip** | [Python package](compiled/blocks_and_guessing-2.3.0-py3-none-macosx_11_0_arm64.whl) | [program](compiled/squares-mac-arm64) |
+| **Mac, Intel** | [Python package](compiled/blocks_and_guessing-2.3.0-py3-none-macosx_11_0_x86_64.whl) | [program](compiled/squares-mac-x86_64) |
+| **Linux, 64-bit Intel or AMD** | [Python package](compiled/blocks_and_guessing-2.3.0-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl) | [program](compiled/squares-linux-x86_64) |
 
 The install command for each system is under [Install](#install). For normal photos (PNG, JPEG, ...) use the Python package.
 
