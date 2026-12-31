@@ -32,8 +32,14 @@ Packages to download by hand, and programs that work without Python, are in [`co
 
 The install command for each system is under [Install](#install). For normal photos (PNG, JPEG, ...) use the Python package.
 
-**This is version 2:** new code, a new file format, exact copies, several cores. It cannot open files of version 1; that program is in
-the history of this repository (commit `768ecac`).
+**This repository is at version 2.3; PyPI still has version 2.0.0.** For 2.3, take a package from the table, or
+`pip install git+https://github.com/eran-str/blocks-and-guessing` (needs `gcc`).
+
+| Version | What changed | Opens files of |
+|---|---|---|
+| **2.3** | the writer puts more of the mistakes into busy places, where they are hard to see; one rounding setting less | 2.3 only |
+| 2.0 | new code, exact copies, several cores (commit `37f9bac`) | 2.0 only |
+| 1 | the first version (commit `768ecac`) | 1 only |
 
 ## How it works
 
@@ -77,7 +83,8 @@ become 0.
 
 An arithmetic coder writes the numbers. It looks at the finished numbers nearby to estimate how likely a zero is, so an expected zero costs
 much less than one bit. Areas of 16x16 squares without any correction get a single mark and are skipped. The writer also replaces a number
-by a smaller one when that saves more bytes than it costs in quality.
+by a smaller one when that saves more bytes than it costs in quality. In busy places, such as grass or hair, it does so more readily than
+in calm ones, such as sky or skin, because mistakes are harder to see there.
 
 ### 4. One file, many sizes
 
@@ -127,6 +134,129 @@ The writer has to walk down like the reader, because both must guess from the sa
 `squares.py` and `squares.c` have the same functions in the same order and write exactly the same files. Start with
 [`squares.py`](blocks_and_guessing/squares.py).
 
+**Written to be read.** The code is meant to be clear and simple first. There is no hand-written assembler and there are no special
+instructions for one kind of processor or for graphics cards; the compiler does what it can by itself. The few settings are round values
+picked by hand, not fine-tuned. The formats compared below have had years of such work. So the times here show what a simple program does,
+not the limit of the method.
+
+## The method in formulas
+
+Everything in one line:
+
+```
+stored number = round( (true difference - guessed difference) / step )
+```
+
+**1. Colours.** Red, green and blue become brightness Y and two colours U and V, with the formulas of JPEG. Most of what we see is in Y,
+so U and V can be stored more roughly. The three are then handled one after the other, brightness first.
+
+```
+Y =  0.299 R + 0.587 G + 0.114 B
+U = -0.169 R - 0.331 G + 0.5   B
+V =  0.5   R - 0.419 G - 0.081 B
+```
+
+**2. Cut.** Four neighbours `A B` (top) and `C D` (bottom) become one average and three differences. The same is done again with the
+averages, until one number is left. Nothing is lost: the four values come back exactly (apart from the rounding of the computer).
+
+```
+m = (A + B + C + D) / 4      average               A = m + t + s + d
+t = (A + B - C - D) / 4      top - bottom          B = m + t - s - d
+s = (A - B + C - D) / 4      left - right          C = m - t + s - d
+d = (A - B - C + D) / 4      one diagonal - other  D = m - t - s + d
+```
+
+*Example:* 10, 12, 20, 22 give m = 16, t = -5, s = -1, d = 0. In smooth places the differences are small, and small numbers are cheap.
+
+**3. Guess.** The reader goes from large squares to small ones, so it already knows the averages `m` of the whole level. From these it
+guesses t, s and d. The writer makes the same guess, so nothing has to be stored for it.
+
+```
+smooth curve, left half of square i (the right half is the mirror image, top and bottom work the same):
+    a = (-3 m[i-2] + 29 m[i-1] + 111 m[i] - 9 m[i+1]) / 128
+
+brightness, second half of the chessboard:
+    g = (N c2 + S c1) / (c1 + c2)
+    N = average difference of the two neighbours along the cut
+    S = the difference that a straight line between the two neighbours across the cut would give
+    c1, c2 = how much the averages change along and across the cut, plus 1
+
+brightness, diagonal:
+    g = 19/256 (t[left] - t[right] + s[above] - s[below])
+
+colours:
+    g = smooth guess + p (rebuilt Y difference - smooth guess of Y)
+    p = cov(Y, colour) / (var(Y) + 20) in the 3x3 averages around, kept between -1.5 and 1.5
+```
+
+If the picture hardly changes along the cut, c1 is small and the guess trusts N; if it hardly changes across, it trusts S. The "plus 1"
+and the "20" only keep very flat places calm.
+
+**4. Rounding step.** `k` is the number of levels still to come and `q` the quality setting. One mistake in a large square covers many
+pixels, so every larger size gets half the step of the size before.
+
+```
+step = q / 2^k * colour * size
+colour = 1 for brightness, 1.5 for U and V
+size   = 1.45 for the smallest squares, sqrt(1.45) = 1.20 for the next size, 1 for all others
+```
+
+**5. The writer chooses the number.** The nearest number is not always the best one: a smaller number costs fewer bits. The writer takes
+the `n` with the lowest price.
+
+```
+r     = |true difference - guess| / step
+price = (r - v)^2 + w * bits(n)          v = 0 for n = 0, otherwise n - 0.0525
+w     = 0.02 (1 + contrast / 10)         contrast = standard deviation of Y in the 8x8 pixels there
+```
+
+A larger `w` means that saving bits matters more. It grows with the contrast, so mistakes go to busy places.
+
+**6. The reader rebuilds the difference.**
+
+```
+difference = guess + sign(n) (|n| - 0.0525) step         or just the guess, if n = 0
+```
+
+Small mistakes are more common than large ones, so the true value lies a little closer to 0 than the middle of the rounding step. That is
+what the 0.0525 is for.
+
+*Example:* the true t is -5, the guess is -2.4 and the step is 2. Then (-5 + 2.4) / 2 = -1.3, so -1 is stored. The reader gets
+-2.4 - 0.9475 * 2 = -4.3.
+
+**7. Packing.** Every number becomes yes/no questions: more than 0? more than 1? ... An answer with chance `p` costs -log2(p) bits, and the
+chance learns from every answer. There are separate chances for 63 kinds of surroundings.
+
+```
+p <- p + (answer - p) / (seen + 1.5)          answer = 1 or 0, seen = answers so far, at most 127
+```
+
+### Which formats do something similar?
+
+🟢 close  🟡 partly  🔴 different
+
+| Step | JPEG | JPEG 2000 | WebP (lossy) | AVIF | JPEG XL |
+|---|---|---|---|---|---|
+| **1. Colours** | 🟢 same formulas | 🟢 same formulas | 🟢 similar, colours at half size | 🟢 similar, often at half size | 🔴 own colours, modelled on the eye |
+| **2. Cut** | 🔴 waves in 8x8 pixels | 🟢 also halves again and again, with longer filters | 🔴 waves in 4x4 pixels | 🔴 waves, many block sizes | 🟡 mostly waves; its "squeeze" mode is close |
+| **3. Guess** | 🔴 only the average of a block | 🟡 smooth, built into the filter | 🟡 from finished pixels beside the block | 🟡 the same with many directions; colour from brightness | 🟡 colour from brightness; smooth guess in "squeeze" |
+| **4. Rounding step** | 🟡 a table for every wave | 🟢 a step for every level | 🟡 a few steps | 🟡 a step and optional tables | 🟡 tables, also different from place to place |
+| **5. Bits against error** | 🟡 only some writers (mozjpeg) | 🟡 leaves out the least useful bits | 🟢 at its slower settings | 🟢 yes | 🟡 a simpler way |
+| **6. Pull towards 0** | 🔴 usually not | 🟡 the reader may; OpenJPEG takes the middle | 🔴 no | 🔴 no | 🟢 similar |
+| **7. Packing** | 🔴 usually fixed code tables | 🟢 yes/no answers, chances that learn | 🟡 yes/no answers, chances set per picture | 🟡 chances learn, up to 16 answers per question | 🟡 chances are stored in the file |
+
+JPEG 2000 is the closest relative. This table is my own summary from the published descriptions and the source code of the formats; please
+tell me if a cell is wrong.
+
+**Where this method differs** is mostly step 3:
+
+- **The chessboard.** Half of the squares are stored first; the other half is then guessed from finished neighbours on all four sides.
+- **The diagonal** is guessed from the finished top/bottom and left/right differences around it.
+- **Colour follows brightness without any extra data.** AVIF and JPEG XL store how strongly; here the reader works it out from what it has.
+- **One rule for every size**, from the whole photo down to single pixels. There are no blocks, modes or directions to choose and store.
+
+Each part has relatives in [earlier work](#earlier-work). What is new is at most the combination.
+
 ## Use it
 
 Blocks + guessing files end in **`.sqg`** (square + guess), because `.bkg` is already taken by other programs.
@@ -171,7 +301,7 @@ sqg decode photo.sqg small.png --halvings 1      # half the width and height; 2 
 
 `python blocks_and_guessing/squares.py` takes the same commands, but needs seconds instead of milliseconds.
 
-| `--q` | 12.3 | 9.2 | **6.6** | 4.0 | 2.8 |
+| `--q` | 12.6 | 9.6 | **6.8** | 4.2 | 2.9 |
 |---|---|---|---|---|---|
 | average SSIMULACRA2 score, 24 Kodak photos | 50 | 60 | **70** | 80 | 85 |
 
@@ -201,6 +331,26 @@ gcc -O3 -march=native -ffp-contract=off -fopenmp -DPROGRAM blocks_and_guessing/s
 In every table and chart, minus means that version 2 is **smaller**. JPEG is the default writer of Pillow, libjpeg-turbo.
 Many programs and libraries use it by default, so it is the JPEG you usually get. Newer writers make smaller JPEG files: see
 [better JPEG writers](#better-jpeg-writers).
+
+**The tables and charts were made with version 2.0, except where they say 2.3.** The difference is small:
+
+| Size of version 2.3 against | Equal SSIMULACRA2 of 70 | Equal SSIM of 0.94 | Equal error (RMSE 4) |
+|---|---|---|---|
+| **version 2.0** | **-2%** | **-3%** | **+2%** |
+| JPEG | -25% | -29% | -38% |
+| JPEG 2000 | -22% | -9% | +5% |
+| WebP | -15% | 0% | -5% |
+| JPEG XL | +2% | -3% | -14% |
+| AVIF | +12% | +21% | +11% |
+
+24 Kodak photos. On 14 larger CLIC photos (the middle 768x768 pixels) the change against 2.0 is about the same: -2%, -2% and +2%.
+
+### Close to the true pixels, or pleasant to the eye?
+
+![Seven dots: distance to the true pixels against the SSIMULACRA2 score, at two file sizes](images/v2/dots.png)
+
+Every dot is one format, all at the same file size. Left is closer to the true pixels, up is a better score. JPEG 2000 is close to the pixels
+but scores low; JPEG XL is the other way round. AVIF is best at both, and version 2.3 is the next one that does well at both.
 
 ### Normal use: photos at the same visible quality
 
@@ -275,9 +425,9 @@ faster. **For text and screenshots use something else.** Written with `--q 2.5 -
 
 - **The measure matters.** At equal SSIM, version 2 is no smaller than version 1, and WebP is about equal on two of the three photo sets. SSIM
   compares only the brightness in small windows; SSIMULACRA2 also looks at colour and was fitted to people's judgements.
-- **Note on the settings.** Eight numbers in the code are defaults picked by hand: `SMALLEST`, `SMALL`, `MEMORY`, `CARRY`, `QUIET`, `WORTH`,
-  `COLOUR_STEP` and `PULL`. I tried a few values for each, mostly on Kodak photos, and kept a middle one. `SMALLEST` and `SMALL` were also
-  compared on 14 CLIC photos, 4 of which are among the 14 CLIC photos in these results. I don't consider this fine-tuning, and nothing was trained.
+- **Note on the settings.** Eight settings at the top of the code are defaults picked by hand: `SMALLEST`, `MEMORY`, `CARRY`, `QUIET`, `WORTH`,
+  `CONTRAST`, `COLOUR_STEP` and `PULL`. I tried a few values for each, mostly on Kodak photos, and kept a middle one. `SMALLEST`, `WORTH` and
+  `CONTRAST` were also compared on CLIC photos, some of which are in these results. I don't consider this fine-tuning, and nothing was trained.
 - AVIF makes smaller files in every column, and far smaller ones for text.
 
 ### SSIM: the same photos at other qualities
@@ -370,6 +520,7 @@ is missing.
 
 | Our step | Earlier source / work |
 |---|---|
+| Hiding mistakes in busy places | "activity masking" in video writers such as x264, and JPEG XL |
 | Averages and differences of squares | [Alfréd Haar](https://mathshistory.st-andrews.ac.uk/Biographies/Haar/), 1909 |
 | Guessing the differences from neighbouring averages | average interpolation (Donoho); lifting wavelets, for example [Claypoole, Davis, Sweldens and Baraniuk](https://geoffdavis.net/papers/NLLift.pdf) |
 | Storing only the mistake of a smooth guess | the "squeeze" transform of [JPEG XL](https://arxiv.org/pdf/2506.05987), the closest relative found |

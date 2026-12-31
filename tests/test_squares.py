@@ -26,7 +26,7 @@ CASES += [("noise", noise, q, most) for q in (1, 11, 100) for most in (-1, 0)]
 CASES += [("one colour", np.full((70, 100, 3), 200, np.uint8), 6.5, -1)]
 
 
-ALL_FILES = "3625b1d343d8a073"  # fingerprint of all files together: must be the same on every computer
+ALL_FILES = "059f573b2218c953"  # fingerprint of all files together: must be the same on every computer
 
 
 def check(case):

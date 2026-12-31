@@ -1,5 +1,5 @@
 # Copyright 2026 eran-str. SPDX-License-Identifier: Apache-2.0
-"""Image compressor, version 2: cut the picture into smaller and smaller squares, guess every cut, store only what the
+"""Image compressor, version 2.3: cut the picture into smaller and smaller squares, guess every cut, store only what the
 guess missed.
 
     encode:  1. bottom up, once:  cut()      pixels -> averages of 2x2 -> of 4x4 -> ... and the true differences
@@ -27,17 +27,17 @@ F = np.float32
 
 # The settings. "Writer only" ones can change without making old files unreadable.
 COLOUR_STEP = F(1.5)    # colours are rounded more coarsely than brightness
-SMALLEST = F(1.45)      # so are the smallest squares: the eye notices mistakes there least
-SMALL = F(1.15)         # and the next size
+SMALLEST = F(1.45)      # so are the smallest squares (the next size by the root of this): the eye notices it least there
 PULL = F(.0525)         # stored numbers are pulled a little towards 0, where most true values are
-WORTH = .06             # writer only: error (in steps squared) that one bit must save
+WORTH = F(.02)          # writer only: error (in steps squared) that one bit must save
+CONTRAST = F(10)        # writer only: a bit must save twice as much at this contrast, mistakes are hidden there
 QUIET = F(.8)           # writer only: a square is empty if the smooth guess misses by less (in steps)
 MEMORY = 127            # a chance follows about this many of the last answers
 CARRY = 12              # a new level trusts the chances of the level before like this many answers
 SIDE = 16               # empty squares are marked in groups of 16x16
 STRIP = 64              # every 64 rows of squares are stored apart, so that several cores can work at once (in C)
 TOP, GROUPS = 14, 63    # numbers up to 14 are coded one by one, in 63 groups with their own chances
-HEAD = "<cHHHB"         # start of a file: '2', height, width, 256 q, most + 1
+HEAD = "<cHHHB"         # start of a file: '3', height, width, 256 q, most + 1
 
 
 # ==================== 1. yes/no answers <-> bytes (arithmetic coder) ====================
@@ -112,7 +112,7 @@ def code_number(coder, number, chance, group):
 CODED = [float(F(n) - PULL) if n else 0. for n in range(TOP + 1)]               # what the reader makes of a number
 
 
-def choose(wanted, chance, group):
+def choose(wanted, chance, group, worth):
     """Writer only: a smaller number than the nearest one, if it saves more bits than it costs in error."""
     size, bits, best, pick = abs(wanted), 0, math.inf, 0
     nearest = int(size + .5 + float(PULL))
@@ -121,7 +121,7 @@ def choose(wanted, chance, group):
     for n in range(nearest + 1):
         yes = chance[n][group][0] >> 4 if n < TOP else 0
         miss = size - CODED[n]
-        price = miss * miss + WORTH * (bits + COST[4095 - yes] / 65536 + (n > 0))
+        price = miss * miss + worth * (bits + COST[4095 - yes] / 65536 + (n > 0))
         if price < best:
             best, pick = price, n
         bits += COST[yes] / 65536
@@ -230,11 +230,17 @@ class Codec:
         self.channel = [Channel() for _ in range(3)]
         self.correction = None  # what the last level added to the smooth guess of brightness
         self.coder = []                                     # one coder for every strip of the present level
+        self.worth = None                                   # writer only: WORTH for every 8x8 pixels
         self.learned = [[new_chances(TOP + 1, GROUPS) for _ in range(5)] for _ in range(3)]  # chances after the level before
 
 
 def halved(size, times):
     return -(-size >> times)
+
+
+def middle(square, left, size):
+    """The pixel in the middle of a square (row or column)."""
+    return min(size - 1, (2 * square + 1) << left)
 
 
 def strips_in(rows):
@@ -312,7 +318,10 @@ def correct_strip(s, c, level, j, turn, wanted, numbers, sizes, far, hint, empty
             if empty[y // SIDE][x // SIDE]:                                     # the guess is good enough
                 continue
             group = NEAR[turn][min(63, neighbours(sizes, y, x, turn, y - first))][hint[y][x]] + far[y][x]
-            number = choose(wanted[y][x], chance, group) if s.writing else 0
+            number = 0
+            if s.writing:
+                worth = s.worth[middle(y, left, s.height) // 8][middle(x, left, s.width) // 8]
+                number = choose(wanted[y][x], chance, group, worth)
             number = code_number(coder, number, chance, group)
             sizes[y + 2][x + 2] = min(255, abs(number))
             numbers[y, x] = number
@@ -346,7 +355,7 @@ def refine(s, c, level):
     me, points = s.channel[c], s.channel[c].points
     left = s.levels - 1 - level                                                 # levels still to come
     step = s.q / F(1 << left) * (COLOUR_STEP if c else F(1))                    # big squares are stored more exactly
-    step = step * (SMALLEST if left == 0 else SMALL if left == 1 else F(1))
+    step = step * (SMALLEST if left == 0 else np.sqrt(SMALLEST) if left == 1 else F(1))
     size, result = np.zeros((3, *points.shape), int), np.zeros((3, *points.shape), F)
     expected = guess(points)
     if c:
@@ -446,7 +455,25 @@ def repair(s, most, truth, shown, file):
     return np.clip(shown + numbers * step, 0, 255).astype(np.uint8)
 
 
-# ==================== 8. pictures <-> files ====================
+# ==================== 8. contrast ====================
+
+def measure_contrast(bright):
+    """Writer: mistakes are easy to see in calm places and hidden in busy ones. Contrast = standard deviation in 8x8 pixels.
+    Returns the price of a bit for every 8x8 pixels."""
+    height, width = bright.shape
+    down, right = -height % 8, -width % 8
+    values = np.pad(bright, ((0, down), (0, right)))                            # 0 outside the picture changes no sum
+    inside = np.pad(np.ones(bright.shape, F), ((0, down), (0, right)))
+    total, squares, count = (np.zeros((halved(height, 3), halved(width, 3)), F) for _ in range(3))
+    for y in range(8):
+        for x in range(8):                                                      # one pixel of every 8x8 at a time
+            v = values[y::8, x::8]
+            total, squares, count = total + v, squares + v * v, count + inside[y::8, x::8]
+    spread = squares / count - total / count * (total / count)
+    return (WORTH * (1 + np.sqrt(np.maximum(spread, 0)) / CONTRAST)).tolist()
+
+
+# ==================== 9. pictures <-> files ====================
 
 def to_planes(rgb):
     """Brightness and two colours, as in JPEG."""
@@ -470,9 +497,11 @@ def encode(rgb, q=6.5, most=-1):
     if not (1 <= height <= 65535 and 1 <= width <= 65535 and 64 <= q256 <= 65535 and -1 <= most <= 100):
         raise ValueError("sides must be 1 to 65535, q 0.25 to 255, most -1 to 100")
     s = Codec(True, height, width, q256)
-    file = bytearray(struct.pack(HEAD, b"2", height, width, q256, most + 1))
+    file = bytearray(struct.pack(HEAD, b"3", height, width, q256, most + 1))
 
-    for me, plane in zip(s.channel, to_planes(rgb)):
+    planes = to_planes(rgb)
+    s.worth = measure_contrast(planes[0])
+    for me, plane in zip(s.channel, planes):
         me.average = plane
         for _ in range(s.levels):                                               # bottom up
             me.average, difference = cut(me.average)
@@ -488,11 +517,11 @@ def encode(rgb, q=6.5, most=-1):
 def decode(data, halvings=0):
     """The picture in this file. halvings = 1: half the width and height, 2: a quarter, ... (needs only the start)."""
     start = struct.calcsize(HEAD)
-    if len(data) < start or data[:1] != b"2" or halvings < 0:
-        raise ValueError("not a .sqg file of version 2")
+    if len(data) < start or data[:1] != b"3" or halvings < 0:
+        raise ValueError("not a .sqg file of version 2.3")
     _, height, width, q256, promise = struct.unpack(HEAD, data[:start])
     if not height or not width or q256 < 64 or promise > 101:
-        raise ValueError("not a .sqg file of version 2")
+        raise ValueError("not a .sqg file of version 2.3")
     s, file = Codec(False, height, width, q256), bytearray(data[start:])
     rebuild(s, s.levels - halvings, file)                                       # top down
     shown = to_picture(s)

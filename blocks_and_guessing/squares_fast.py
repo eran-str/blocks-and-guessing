@@ -59,7 +59,7 @@ def read(data, halvings=0):
     """The picture, and how many bytes of the file it needed."""
     height, width = ctypes.c_int(), ctypes.c_int()
     if LIB.squares_size(data, len(data), halvings, ctypes.byref(height), ctypes.byref(width)):
-        raise ValueError("not a .sqg file of version 2")
+        raise ValueError("not a .sqg file of version 2.3")
     rgb = np.empty((height.value, width.value, 3), np.uint8)
     used = LIB.squares_decode(data, len(data), halvings, rgb.ctypes.data)
     if used < 0:

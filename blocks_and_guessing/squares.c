@@ -1,5 +1,5 @@
 /* Copyright 2026 eran-str. SPDX-License-Identifier: Apache-2.0 */
-/* Image compressor, version 2: cut the picture into smaller and smaller squares, guess every cut, store only what the
+/* Image compressor, version 2.3: cut the picture into smaller and smaller squares, guess every cut, store only what the
  * guess missed.
  *
  *   encode:  1. bottom up, once:  cut()      pixels -> averages of 2x2 -> of 4x4 -> ... and the true differences
@@ -29,10 +29,10 @@
 
 /* The settings. "Writer only" ones can change without making old files unreadable. */
 static const float COLOUR_STEP = 1.5f; /* colours are rounded more coarsely than brightness */
-static const float SMALLEST = 1.45f;   /* so are the smallest squares: the eye notices mistakes there least */
-static const float SMALL = 1.15f;      /* and the next size */
+static const float SMALLEST = 1.45f;   /* so are the smallest squares (the next size by the root of this): the eye notices it least there */
 static const float PULL = .0525f;      /* stored numbers are pulled a little towards 0, where most true values are */
-static const double WORTH = .06;       /* writer only: error (in steps squared) that one bit must save */
+static const float WORTH = .02f;       /* writer only: error (in steps squared) that one bit must save */
+static const float CONTRAST = 10;      /* writer only: a bit must save twice as much at this contrast: mistakes are hidden there */
 static const float QUIET = .8f;        /* writer only: a square is empty if the smooth guess misses by less (in steps) */
 static const int MEMORY = 127;         /* a chance follows about this many of the last answers */
 static const int CARRY = 12;           /* a new level trusts the chances of the level before like this many answers */
@@ -111,14 +111,14 @@ static inline int code_number(Coder *c, int number, Chance (*chance)[GROUPS], in
 }
 
 /* Writer only: a smaller number than the nearest one, if it saves more bits than it costs in error. */
-static int choose(float wanted, Chance (*chance)[GROUPS], int group) {
+static int choose(float wanted, Chance (*chance)[GROUPS], int group, float worth) {
     double size = fabsf(wanted), bits = 0, best = 1e300;
     int nearest = (int)(size + .5 + PULL), pick = 0;
     if (nearest > TOP) return wanted < 0 ? -nearest : nearest;
     for (int n = 0; n <= nearest; n++) {
         int yes = n < TOP ? chance[n][group].yes >> 4 : 0;
         double miss = size - (n ? n - PULL : 0),
-               price = miss * miss + WORTH * (bits + COST[4095 - yes] / 65536. + (n > 0));
+               price = miss * miss + worth * (bits + COST[4095 - yes] / 65536. + (n > 0));
         if (price < best) {
             best = price;
             pick = n;
@@ -375,10 +375,15 @@ typedef struct {
     Coder *coder;           /* one for every strip of the present level */
     Chances *chances;       /* the same */
     int strips;
+    float *worth; /* writer only: WORTH for every 8x8 pixels */
     Chances learned[3][5]; /* the chances at the end of the level before */
 } Codec;
 
 static int halved(int size, int times) { return (int)(((int64_t)size + ((int64_t)1 << times) - 1) >> times); }
+static int middle(int square, int left, int size) {
+    int64_t at = (int64_t)(2 * square + 1) << left;
+    return at < size ? (int)at : size - 1;
+}
 static int strips_in(int rows) { return rows < 2 * STRIP ? 1 : rows / STRIP; }
 static int strip_start(const Codec *s, int strip, int rows) { return strip == s->strips ? rows : strip * STRIP; }
 
@@ -495,7 +500,12 @@ static void correct_strip(Codec *s, int c, int level, int j, int turn, float ste
                 int number = 0,
                     group = NEAR[turn][at_most(63, neighbours(here, size[j].next, turn, y - first))][hint[x - from]] +
                             far[x - from];
-                if (s->writing) number = choose((truth[x] - g[x]) / step, chance, group);
+                if (s->writing) {
+                    /* the middle of this square, in pixels */
+                    int down = middle(y, left, s->height), right = middle(x, left, s->width);
+                    number = choose((truth[x] - g[x]) / step, chance, group,
+                                    s->worth[down / 8 * halved(s->width, 3) + right / 8]);
+                }
                 number = code_number(&coder, number, chance, group);
                 *here = at_most(255, abs(number));
                 o[x] = number ? g[x] + (number > 0 ? number - PULL : number + PULL) * step : g[x];
@@ -525,7 +535,7 @@ static void refine(Codec *s, int c, int level) {
     /* levels still to come */
     int left = s->levels - 1 - level;
     /* big squares are stored more exactly */
-    float step = s->q / (float)(1 << left) * (c ? COLOUR_STEP : 1) * (left == 0 ? SMALLEST : left == 1 ? SMALL : 1);
+    float step = s->q / (float)(1 << left) * (c ? COLOUR_STEP : 1) * (left == 0 ? SMALLEST : left == 1 ? sqrtf(SMALLEST) : 1);
     Grid finer = grid(m, halved(s->height, s->levels - level - 1), halved(s->width, s->levels - level - 1));
     Small size[3], empty = small(m, halved(height, 4), halved(width, 4));
     for (int j = 0; j < 3; j++) size[j] = small(m, height, width);
@@ -691,7 +701,30 @@ static void repair(Codec *s, int most, const uint8_t *truth, uint8_t *shown, Cod
 }
 
 
-/* ==================== 8. pictures <-> files ==================== */
+/* ==================== 8. contrast ==================== */
+
+/* Writer: mistakes are easy to see in calm places and hidden in busy ones. Contrast = standard deviation in 8x8 pixels. */
+static void measure_contrast(Codec *s) {
+    Grid bright = s->channel[0].average[s->levels];
+    int wide = halved(s->width, 3);
+#pragma omp parallel for num_threads(CORES) if (s->height >= MANY)
+    for (int y = 0; y < s->height; y += 8)
+        for (int x = 0; x < s->width; x += 8) {
+            int bottom = at_most(s->height, y + 8), right = at_most(s->width, x + 8), n = (bottom - y) * (right - x);
+            float sum = 0, squares = 0;
+            for (int b = y; b < bottom; b++)
+                for (int a = x; a < right; a++) {
+                    float v = row(bright, b)[a];
+                    sum += v;
+                    squares += v * v;
+                }
+            float spread = squares / n - sum / n * (sum / n);
+            s->worth[y / 8 * wide + x / 8] = WORTH * (1 + (spread > 0 ? sqrtf(spread) : 0) / CONTRAST);
+        }
+}
+
+
+/* ==================== 9. pictures <-> files ==================== */
 
 static void to_planes(const uint8_t *rgb, Codec *s) { /* brightness and two colours, as in JPEG */
 #pragma omp parallel for num_threads(CORES) if (s->height >= MANY)
@@ -740,7 +773,8 @@ static int start(Codec *s, int writing, int height, int width, int q256) {
     s->memory.start = (char *)(((uintptr_t)s->memory.all + (1 << 21) - 1) >> 21 << 21);
     s->coder = calloc(strips, sizeof(Coder));
     s->chances = malloc(strips * sizeof(Chances));
-    if (!s->memory.all || !s->coder || !s->chances) return 0;
+    s->worth = writing ? malloc((size_t)halved(height, 3) * halved(width, 3) * sizeof(float)) : NULL;
+    if (!s->memory.all || !s->coder || !s->chances || (writing && !s->worth)) return 0;
 #ifdef MADV_HUGEPAGE
     madvise(s->memory.start, s->memory.size, MADV_HUGEPAGE);
 #endif
@@ -755,6 +789,7 @@ static int start(Codec *s, int writing, int height, int width, int q256) {
     return 1;
 }
 static void finish(Codec *s) {
+    free(s->worth);
     for (int i = 0; s->writing && s->coder && i < strips_in(s->height); i++) free(s->coder[i].bytes);
     free(s->coder);
     free(s->chances);
@@ -782,11 +817,12 @@ int64_t squares_encode(const uint8_t *rgb, int height, int width, double q, int 
         }
     Coder out = {.writing = 1};
     make_room(&out, HEAD);
-    uint8_t head[HEAD] = {'2', height & 255, height >> 8, width & 255, width >> 8, q256 & 255, q256 >> 8, most + 1};
+    uint8_t head[HEAD] = {'3', height & 255, height >> 8, width & 255, width >> 8, q256 & 255, q256 >> 8, most + 1};
     memcpy(out.bytes, head, HEAD);
     out.at = HEAD;
 
     to_planes(rgb, &s);
+    measure_contrast(&s);
     /* bottom up */
     for (int c = 0; c < 3; c++)
         for (int l = s.levels - 1; l >= 0; l--)
@@ -806,7 +842,7 @@ int64_t squares_encode(const uint8_t *rgb, int height, int width, double q, int 
 /* Size of the picture in this file after `halvings` (1 = half the width and height, 2 = a quarter, ...). Returns
  * -1 if it is not such a file. */
 int squares_size(const uint8_t *file, int64_t size, int halvings, int *height, int *width) {
-    if (size < HEAD || file[0] != '2' || halvings < 0) return -1;
+    if (size < HEAD || file[0] != '3' || halvings < 0) return -1;
     int h = file[1] | file[2] << 8, w = file[3] | file[4] << 8, times = halvings < 16 ? halvings : 16;
     if (!h || !w || (file[5] | file[6] << 8) < 64 || file[7] > 101) return -1;
     *height = halved(h, times);
