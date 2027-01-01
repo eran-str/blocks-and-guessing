@@ -332,7 +332,7 @@ In every table and chart, minus means that version 2 is **smaller**. JPEG is the
 Many programs and libraries use it by default, so it is the JPEG you usually get. Newer writers make smaller JPEG files: see
 [better JPEG writers](#better-jpeg-writers).
 
-**The tables and charts were made with version 2.0, except where they say 2.3.** The difference is small:
+**The tables and charts were made with version 2.0, except where they say 2.3, as the scoreboard below does.** The difference is small:
 
 | Size of version 2.3 against | Equal SSIMULACRA2 of 70 | Equal SSIM of 0.94 | Equal error (RMSE 4) |
 |---|---|---|---|
