@@ -11,7 +11,7 @@
  * Writer and reader must make exactly the same guesses, so every rounding must be equal on all computers. That is why
  * everything uses 32-bit floats in a fixed order, and why the program must be compiled WITHOUT -ffast-math and WITH
  * -ffp-contract=off:
- *     gcc -O3 -march=native -ffp-contract=off -fopenmp -DPROGRAM squares.c -o squares -lm
+ *     gcc -O3 -march=native -ffp-contract=off -fno-trapping-math -fopenmp -DPROGRAM squares.c -o squares -lm
  *     ./squares encode photo.ppm photo.sqg [q] [most]        ./squares decode photo.sqg back.ppm [halvings]
  */
 #define _GNU_SOURCE
@@ -406,12 +406,9 @@ static void mark_empty(Codec *s, int c, int level, float step, Differences expec
                 for (int j = 0; j < 3 && s->writing; j++)
                     for (int b = y * SIDE; b < bottom && quiet; b++) {
                         const float *t = row(me->truth[level].way[j], b), *g = row(expected.way[j], b);
-                        float most = 0;
-                        for (int a = x * SIDE; a < right; a++) {
-                            float miss = fabsf(t[a] - g[a]);
-                            most = miss > most ? miss : most;
-                        }
-                        quiet = most < QUIET * step;
+                        int loud = 0;
+                        for (int a = x * SIDE; a < right; a++) loud |= fabsf(t[a] - g[a]) >= QUIET * step;
+                        quiet = !loud;
                     }
                 int around = line(empty, y)[x - 1] + 2 * (y > first ? line(empty, y - 1)[x] : 0) +
                              4 * line(before, y / 2)[x / 2] + (c ? 8 + 8 * line(bright, y)[x] : 0);
@@ -743,8 +740,9 @@ static void to_planes(const uint8_t *rgb, Codec *s) { /* brightness and two colo
 }
 
 static inline uint8_t pixel(float v) {
-    v = v < 0 ? 0 : v > 255 ? 255 : v;
-    return (uint8_t)(int)rintf(v);
+    v = v < 0 ? 0 : v;
+    v = v > 255 ? 255 : v;
+    return (uint8_t)(int)((v + 8388608.f) - 8388608.f); /* no decimals fit above 2^23, so this rounds */
 }
 static void to_picture(const Codec *s, uint8_t *rgb) {
     int width = s->channel[0].points.width;
@@ -753,10 +751,14 @@ static void to_picture(const Codec *s, uint8_t *rgb) {
         const float *b = row(s->channel[0].points, y), *u = row(s->channel[1].points, y),
                     *v = row(s->channel[2].points, y);
         uint8_t *restrict p = rgb + (int64_t)3 * y * width;
-        for (int x = 0; x < width; x++) {
-            p[3 * x] = pixel(b[x] + 1.402f * v[x]);
-            p[3 * x + 1] = pixel(b[x] - .344136f * u[x] - .714136f * v[x]);
-            p[3 * x + 2] = pixel(b[x] + 1.772f * u[x]);
+        enum { PART = 64 };
+        uint8_t red[PART], green[PART], blue[PART];
+        for (int from = 0; from < width; from += PART, b += PART, u += PART, v += PART) {
+            int n = width - from < PART ? width - from : PART;
+            for (int x = 0; x < n; x++) red[x] = pixel(b[x] + 1.402f * v[x]);
+            for (int x = 0; x < n; x++) green[x] = pixel(b[x] - .344136f * u[x] - .714136f * v[x]);
+            for (int x = 0; x < n; x++) blue[x] = pixel(b[x] + 1.772f * u[x]);
+            for (int x = 0; x < n; x++, p += 3) p[0] = red[x], p[1] = green[x], p[2] = blue[x];
         }
     }
 }

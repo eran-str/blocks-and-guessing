@@ -311,7 +311,7 @@ sqg decode photo.sqg small.png --halvings 1      # half the width and height; 2 
 Mac may warn before the first start. To compile it yourself:
 
 ```bash
-gcc -O3 -march=native -ffp-contract=off -fopenmp -DPROGRAM blocks_and_guessing/squares.c -o squares -lm
+gcc -O3 -march=native -ffp-contract=off -fno-trapping-math -fopenmp -DPROGRAM blocks_and_guessing/squares.c -o squares -lm
 ./squares encode photo.ppm photo.sqg 6.5
 ./squares decode photo.sqg back.ppm
 ```

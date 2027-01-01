@@ -35,7 +35,7 @@ jobs:
           python -m cibuildwheel --output-dir out
       - name: Program, tested with an exact copy
         run: |
-          gcc -O3 -ffp-contract=off -DPROGRAM ${{ matrix.flags }} blocks_and_guessing/squares.c -o out/squares-${{ matrix.name }}${{ matrix.ending }} -lm
+          gcc -O3 -ffp-contract=off -fno-trapping-math -DPROGRAM ${{ matrix.flags }} blocks_and_guessing/squares.c -o out/squares-${{ matrix.name }}${{ matrix.ending }} -lm
           pip install pillow
           python -c "from PIL import Image; Image.open('images/growing.png').convert('RGB').save('a.ppm')"
           ./out/squares-${{ matrix.name }}${{ matrix.ending }} encode a.ppm a.sqg 2.5 0
