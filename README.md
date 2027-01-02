@@ -71,6 +71,72 @@ The guesses get better as more of the picture is finished:
 - **Diagonal:** guessed from the finished top/bottom and left/right differences around it.
 - **Colour:** if colour followed brightness in the points around, assume that it still does.
 
+#### A guess is a filter
+
+The smooth guess is a small **filter**, like the ones that find edges in a photo. It slides over the averages of the squares (the pictures
+call them blocks), multiplies the 5x5 averages around a square by fixed weights and adds them up. The result is the guess. Only the
+difference between the guess and the truth has to be saved:
+
+```
+guess             = sum of (weight x neighbouring average)
+saved in the file = true difference - guess, rounded
+```
+
+![The two 5x5 filters with all their weights, and an example: guess 22.4, true value 20.5, so only -1.9 is stored](images/v2/guess_filter.png)
+
+In the example, the squares above are bright and those below are dark, so the filter expects the top half to be brighter, by 22.4. The true
+value is 20.5. At the default quality the step here is 1.6: without a guess the number 13 would be stored, with it only -1. ("Difference"
+always means half the gap between the two halves.)
+
+An edge filter stops at its result. Here the result is corrected afterwards, so **a bad guess does not harm the picture, it only costs
+bytes**. The same weights are used for every size of square.
+
+**Why are some weights 0?** A square directly above lies equally over the left and the right half, so it says nothing about left against
+right. It counts fully in the other filter, top against bottom. The corners do count, but hardly: they are two squares away in both directions.
+
+#### Where the weights come from
+
+They are calculated, not learned. Put every average as a point in the middle of its square and draw a standard smooth curve through the
+points (a Catmull-Rom curve, also known as bicubic enlargement). Then read the curve in the middle of each half:
+
+![A smooth curve through the averages 100, 100, 200, 200, read at 93 in the left half and 120 in the right half](images/v2/guess_curve.png)
+
+1. **The curve** passes through every average, and its slope there is (next average - previous average) / 2. That fixes it completely.
+2. **The middle of the left half** lies 3/4 of the way from the previous average to this one. Putting 3/4 into the formula of the curve gives
+   four weights: `-3, 29, 111, -9`, all divided by 128.
+3. **The right half** is the mirror image: `-9, 111, 29, -3`.
+4. **Half the gap** between the two: `-1.5, 19, 0, -19, 1.5`, divided by 128. The middle square cancels out.
+5. **The other direction** is the average of the two halves: `-1.5, 10, 111, 10, -1.5`, divided by 128. Every weight of the 5x5 filter is one
+   number from step 4 times one from step 5. The largest is 19/128 x 111/128 = 0.129.
+
+*Check with the curve above:* (19 x (100 - 200) - 1.5 x (100 - 200)) / 128 = -13.7. The left half is guessed 13.7 darker than the average of 100
+and the right half 13.7 brighter: 86 and 114, as before.
+
+#### The other three guesses
+
+They start from the same idea but use more of what is already finished. These squares were picked because they show the effect well:
+
+![Real examples of the chessboard, diagonal and colour guesses next to the smooth guess and the true value](images/v2/guess_others.png)
+
+| Guess | Why it is needed | Kind of filter | Where its numbers come from |
+|---|---|---|---|
+| **Smooth** | brightness mostly changes gradually | fixed | the curve above |
+| **Chessboard** | a smooth curve blurs sharp edges; finished neighbours show where the edge is | adapts to the direction of the edge | the nearest halves of the two neighbours are 1.5 squares apart, which gives the 1/6 of the straight line |
+| **Diagonal** | the smooth guess says almost nothing about slanted edges | fixed, over finished differences | 19/128 from step 4, halved because two estimates are averaged: 19/256 |
+| **Colour** | colour often changes where brightness does | adapts: the ratio is worked out again at every place | the 3x3 averages around; the limits 20 and 1.5 were set by hand |
+
+The exact formulas are [below](#the-method-in-formulas), and [this table](#how-much-does-the-guessing-save) shows how much each guess saves. The
+colour guess has a weak spot: for the very smallest squares it makes the guess slightly worse on CLIC photos and much worse on Kodak photos.
+
+#### Is it symmetry, or were the weights fitted to photos?
+
+**Mostly symmetry, and a standard curve. No weight was fitted to a group of photos.**
+
+- **Symmetry** fixes the pattern: left and right are mirror images with opposite signs, the middle is 0, and top/bottom is the same filter turned by 90°.
+- **The curve** fixes the sizes of the weights.
+- **Photos were used only to choose between ideas**, such as flat, straight line or smooth curve, and for the few settings listed under
+  [different kinds of pictures](#different-kinds-of-pictures-and-a-second-measure).
+
 ### 3. Store the mistakes
 
 Each mistake is divided by a step and rounded. The setting `q` decides the step. Larger squares get finer steps, because an error there
